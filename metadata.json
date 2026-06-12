@@ -1,0 +1,6 @@
+{
+  "name": "3D Interactive Robot",
+  "description": "An interactive 3D humanoid robot showcase featuring Web Speech API text-to-speech with dynamic lip-sync jaw movement, idle animations, and mouse tracking.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
