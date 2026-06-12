@@ -32,9 +32,24 @@ app.post("/api/chat", async (req, res) => {
       return res.status(400).json({ error: "Message is required" });
     }
 
-    if (!ai) {
+    // Dynamic support for customized client keys passed via header
+    const userDefinedKey = req.headers["x-api-key"] || req.headers["authorization"]?.toString().replace("Bearer ", "");
+    let activeAi = ai;
+
+    if (userDefinedKey && typeof userDefinedKey === "string" && userDefinedKey.trim() !== "") {
+      activeAi = new GoogleGenAI({
+        apiKey: userDefinedKey.trim(),
+        httpOptions: {
+          headers: {
+            "User-Agent": "aistudio-build-custom",
+          },
+        },
+      });
+    }
+
+    if (!activeAi) {
       return res.json({
-        text: `Halo! Saya adalah XENON, asisten humanoid Anda. Hubungkan kuci API untuk hasil penuh. Anda mengetik: "${message}"`,
+        text: `Halo Muhamad! Saya adalah XENON, asisten humanoid Anda. Hubungkan kunci API Gemini Anda di menu koneksi untuk mengbrol secara penuh. Anda mengetik: "${message}"`,
       });
     }
 

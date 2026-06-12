@@ -20,7 +20,8 @@ import {
   MessageSquare,
   Bot,
   User,
-  Loader2
+  Loader2,
+  Key
 } from 'lucide-react';
 
 interface ChatMessage {
@@ -52,6 +53,13 @@ export default function App() {
   const [isThinking, setIsThinking] = useState<boolean>(false);
   const [isListening, setIsListening] = useState<boolean>(false);
   const [listeningStatus, setListeningStatus] = useState<string>('');
+
+  // AI Connection UI local states
+  const [userApiKey, setUserApiKey] = useState<string>(() => {
+    return typeof window !== 'undefined' ? (localStorage.getItem('XENON_GEMINI_API_KEY') || '') : '';
+  });
+  const [showApiKeyModal, setShowApiKeyModal] = useState<boolean>(false);
+  const [tempApiKey, setTempApiKey] = useState<string>('');
 
   // Audio equalizer waveform simulation
   const [volBars, setVolBars] = useState<number[]>([15, 10, 25, 40, 10, 18, 32, 20, 12, 16]);
@@ -282,9 +290,16 @@ export default function App() {
         text: m.text
       }));
 
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json'
+      };
+      if (userApiKey.trim()) {
+        headers['x-api-key'] = userApiKey.trim();
+      }
+
       const res = await fetch('/api/chat', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           message: textToSend,
           history: mappedHistory
@@ -355,36 +370,55 @@ export default function App() {
         </div>
         
         {/* Responsive status panel - Minimalist design */}
-        <div className={`flex items-center gap-4 px-4 py-2 rounded-2xl text-xs font-mono shadow-xs border ${
-          lightTheme === 'studio' 
-            ? 'glass text-slate-800' 
-            : 'dark-glass text-slate-300'
-        }`}>
-          <div className="flex items-center gap-2">
-            <div className={`w-24 h-5 flex gap-0.5 items-end px-2 mr-2 border-r border-slate-500/20`} title="Audio Equalizer">
-              {volBars.map((val, idx) => (
-                <span 
-                  key={idx} 
-                  className={`w-0.5 rounded-full transition-all duration-75 flex-grow ${
-                    isListening 
-                      ? 'bg-red-500'
-                      : lightTheme === 'studio' 
-                        ? 'bg-[#1a1a1a]' 
-                        : 'bg-blue-400'
-                  }`}
-                  style={{ height: `${val}%` }}
-                />
-              ))}
+        <div className="flex flex-wrap items-center gap-3 self-start md:self-auto">
+          {/* AI Connection Menu Button */}
+          <button
+            onClick={() => {
+              setTempApiKey(userApiKey);
+              setShowApiKeyModal(true);
+            }}
+            className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-[10px] font-mono font-bold tracking-wider uppercase border shadow-xs transition-all cursor-pointer ${
+              userApiKey 
+                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/20' 
+                : 'bg-indigo-500/10 border-indigo-500/30 text-indigo-400 hover:bg-indigo-500/20'
+            }`}
+            title="Klik untuk memasukkan API Key Gemini Anda"
+          >
+            <Key className="w-3.5 h-3.5" />
+            <span>KONEKSI AI: {userApiKey ? "KUSTOM" : "DEFAULT"}</span>
+          </button>
+
+          <div className={`flex items-center gap-4 px-4 py-2 rounded-2xl text-xs font-mono shadow-xs border ${
+            lightTheme === 'studio' 
+              ? 'glass text-slate-800' 
+              : 'dark-glass text-slate-300'
+          }`}>
+            <div className="flex items-center gap-2">
+              <div className={`w-24 h-5 flex gap-0.5 items-end px-2 mr-2 border-r border-slate-500/20`} title="Audio Equalizer">
+                {volBars.map((val, idx) => (
+                  <span 
+                    key={idx} 
+                    className={`w-0.5 rounded-full transition-all duration-75 flex-grow ${
+                      isListening 
+                        ? 'bg-red-500'
+                        : lightTheme === 'studio' 
+                          ? 'bg-[#1a1a1a]' 
+                          : 'bg-blue-400'
+                    }`}
+                    style={{ height: `${val}%` }}
+                  />
+                ))}
+              </div>
+              <div className={`w-2 h-2 rounded-full ${isSpeaking ? 'bg-green-500 eye-glow-indicator animate-pulse' : isListening ? 'bg-red-500 animate-ping' : 'bg-blue-500'}`} />
+              <span className="font-bold tracking-wider text-[10px]">
+                SYNAPSE: {isSpeaking ? "SPEAKING" : isListening ? "LISTENING" : "STANDBY"}
+              </span>
             </div>
-            <div className={`w-2 h-2 rounded-full ${isSpeaking ? 'bg-green-500 eye-glow-indicator animate-pulse' : isListening ? 'bg-red-500 animate-ping' : 'bg-blue-500'}`} />
-            <span className="font-bold tracking-wider text-[10px]">
-              SYNAPSE: {isSpeaking ? "SPEAKING" : isListening ? "LISTENING" : "STANDBY"}
+            <span className="opacity-20">|</span>
+            <span className="text-[10px] tracking-wider font-semibold">
+              V.2.50-STABLE
             </span>
           </div>
-          <span className="opacity-20">|</span>
-          <span className="text-[10px] tracking-wider font-semibold">
-            V.2.50-STABLE
-          </span>
         </div>
       </header>
 
@@ -784,6 +818,116 @@ export default function App() {
           © 2026 HUMAN INTERACTIVE GRAPHICS
         </div>
       </footer>
+
+      {/* AI KEY MODAL DIALOGUE */}
+      {showApiKeyModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-md animate-fade-in transition-all">
+          <div className={`w-full max-w-sm p-6 rounded-3xl border shadow-2xl transition-all ${
+            lightTheme === 'studio' 
+              ? 'bg-white text-slate-900 border-slate-200' 
+              : 'bg-[#121218] text-white border-white/10'
+          }`}>
+            {/* Modal Heading */}
+            <div className="flex justify-between items-center border-b border-slate-500/10 pb-4 mb-4">
+              <div className="flex items-center gap-2">
+                <Bot className="w-5 h-5 text-blue-500" />
+                <h3 className="font-display font-bold text-xs uppercase tracking-widest">
+                  Koneksi AI (Settings)
+                </h3>
+              </div>
+              <button 
+                type="button"
+                onClick={() => setShowApiKeyModal(false)}
+                className="text-xs font-mono font-bold hover:opacity-75 uppercase tracking-wider cursor-pointer"
+              >
+                Tutup ✕
+              </button>
+            </div>
+
+            {/* Modal Body content */}
+            <div className="space-y-4">
+              <p className="text-xs opacity-75 leading-relaxed">
+                Secara default, robot menggunakan kunci server publik kami. Jika Anda memiliki <strong>Gemini API Key</strong> sendiri, masukkan di bawah ini untuk koneksi pribadi berkecepatan tinggi tanpa batasan kuota.
+              </p>
+
+              <div className="space-y-1.5">
+                <label className="text-[9px] font-mono tracking-wider text-slate-400 uppercase font-bold block">
+                  Gemini API Key Anda:
+                </label>
+                <input
+                  type="password"
+                  value={tempApiKey}
+                  onChange={(e) => setTempApiKey(e.target.value)}
+                  placeholder="Masukkan API Key (AIzaSy...)"
+                  className={`w-full p-3 rounded-2xl text-xs font-mono outline-none border transition-all ${
+                    lightTheme === 'studio'
+                      ? 'bg-slate-50 border-slate-200 focus:border-slate-400 focus:bg-white text-slate-850'
+                      : 'bg-black/30 border-white/10 focus:border-white/20 focus:bg-black/60 text-white'
+                  }`}
+                />
+              </div>
+
+              <div className="rounded-2xl p-3 bg-blue-500/10 border border-blue-500/15 text-[10px] text-blue-400 leading-relaxed font-mono">
+                💡 API Key Anda disimpan dengan aman secara lokal di browser Anda (localStorage) dan dikirim langsung ke server proxy sandboxed kami untuk memanggil Google Gemini.
+              </div>
+
+              {/* Action buttons */}
+              <div className="flex gap-2 justify-end pt-2">
+                {userApiKey && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      localStorage.removeItem('XENON_GEMINI_API_KEY');
+                      setUserApiKey('');
+                      setTempApiKey('');
+                      setShowApiKeyModal(false);
+                      const confirmText = "Koneksi kustom di-reset. Menggunakan Server Default.";
+                      const helperMsg: ChatMessage = {
+                        id: 'helper-' + Date.now(),
+                        role: 'assistant',
+                        text: confirmText,
+                        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                      };
+                      setChatMessages(prev => [...prev, helperMsg]);
+                      handleSpeak(confirmText);
+                    }}
+                    className="px-3.5 py-2.5 rounded-xl text-[9px] font-mono font-bold uppercase tracking-widest bg-red-500/10 hover:bg-red-500/20 text-red-400 cursor-pointer border border-red-500/20 transition-all mr-auto"
+                  >
+                    Reset Key
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const trimmed = tempApiKey.trim();
+                    localStorage.setItem('XENON_GEMINI_API_KEY', trimmed);
+                    setUserApiKey(trimmed);
+                    setShowApiKeyModal(false);
+                    const confirmText = trimmed 
+                      ? "Koneksi kustom sukses dikonfigurasi! Xenon siap merespon menggunakan Kunci API Anda." 
+                      : "Menggunakan Kunci API Default Server kembali.";
+                    
+                    const helperMsg: ChatMessage = {
+                      id: 'helper-' + Date.now(),
+                      role: 'assistant',
+                      text: confirmText,
+                      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                    };
+                    setChatMessages(prev => [...prev, helperMsg]);
+                    handleSpeak(confirmText);
+                  }}
+                  className={`px-4.5 py-2.5 rounded-xl text-[9px] font-mono font-bold uppercase tracking-widest text-white cursor-pointer transition-all ${
+                    lightTheme === 'studio' ? 'bg-[#1a1a1a] hover:bg-black' : 'bg-blue-600 hover:bg-blue-700'
+                  }`}
+                >
+                  Simpan
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
     </div>
   );

@@ -510,7 +510,9 @@ export const RobotCanvas: React.FC<RobotCanvasProps> = ({
 
     // Observe container resize specifically (e.g. sidebar panel shift)
     const resizeObserver = new ResizeObserver(() => {
-      handleResize();
+      requestAnimationFrame(() => {
+        handleResize();
+      });
     });
     resizeObserver.observe(container);
 
