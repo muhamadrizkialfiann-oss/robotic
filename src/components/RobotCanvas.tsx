@@ -8,6 +8,7 @@ interface RobotCanvasProps {
   lightTheme: 'studio' | 'sunset' | 'neon';
   mouthIntensity: number;
   showGrid: boolean;
+  characterType: 'robot' | 'executive';
   onBoundaryWord?: () => void;
 }
 
@@ -17,6 +18,7 @@ export const RobotCanvas: React.FC<RobotCanvasProps> = ({
   lightTheme,
   mouthIntensity,
   showGrid,
+  characterType,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   
@@ -27,6 +29,7 @@ export const RobotCanvas: React.FC<RobotCanvasProps> = ({
     lightTheme,
     mouthIntensity,
     showGrid,
+    characterType,
     mouseX: 0,
     mouseY: 0,
     time: 0,
@@ -39,7 +42,8 @@ export const RobotCanvas: React.FC<RobotCanvasProps> = ({
     stateRef.current.lightTheme = lightTheme;
     stateRef.current.mouthIntensity = mouthIntensity;
     stateRef.current.showGrid = showGrid;
-  }, [isSpeaking, speakingRate, lightTheme, mouthIntensity, showGrid]);
+    stateRef.current.characterType = characterType;
+  }, [isSpeaking, speakingRate, lightTheme, mouthIntensity, showGrid, characterType]);
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -50,13 +54,22 @@ export const RobotCanvas: React.FC<RobotCanvasProps> = ({
 
     // --- 1. Scene Setup ---
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0xf3f4f6);
-    scene.fog = new THREE.FogExp2(0xf3f4f6, 0.05);
+    
+    // Choose ambient scene colors based on character model style
+    const isHuman = characterType === 'executive';
+    
+    if (isHuman) {
+      // Warm executive dusk/sunset theme colors
+      scene.background = new THREE.Color(0x27192b); // twilight violet
+      scene.fog = new THREE.FogExp2(0x27192b, 0.08);
+    } else {
+      scene.background = new THREE.Color(0xf3f4f6);
+      scene.fog = new THREE.FogExp2(0xf3f4f6, 0.05);
+    }
 
     // --- 2. Camera Setup ---
     const camera = new THREE.PerspectiveCamera(40, width / height, 0.1, 100);
-    // Position camera slightly above and looking slightly down on the bust
-    camera.position.set(0, 0.4, 4.2);
+    camera.position.set(0, 0.3, 4.0);
 
     // --- 3. Renderer Setup ---
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
@@ -65,25 +78,24 @@ export const RobotCanvas: React.FC<RobotCanvasProps> = ({
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.0;
+    renderer.toneMappingExposure = 1.1;
     container.appendChild(renderer.domElement);
 
     // --- 4. Controls Setup ---
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.05;
-    controls.minDistance = 2.0;
+    controls.minDistance = 1.8;
     controls.maxDistance = 6.0;
-    // Limit vertical orbit so user does not go under the studio floor
-    controls.maxPolarAngle = Math.PI / 2.0 + 0.1;
+    controls.maxPolarAngle = Math.PI / 2.0 + 0.15;
     controls.minPolarAngle = 0.1;
-    controls.target.set(0, 0.1, 0);
+    controls.target.set(0, 0.0, 0);
 
-    // --- 5. Studio Environment Grid / Floor ---
+    // --- 5. Studio Environment Grid / Floor / Cyclorama ---
     const floorGeo = new THREE.PlaneGeometry(100, 100);
     const floorMat = new THREE.MeshStandardMaterial({
-      color: 0xe5e7eb,
-      roughness: 0.9,
+      color: isHuman ? 0x110c14 : 0xe5e7eb,
+      roughness: 0.85,
       metalness: 0.1,
     });
     const floor = new THREE.Mesh(floorGeo, floorMat);
@@ -92,15 +104,16 @@ export const RobotCanvas: React.FC<RobotCanvasProps> = ({
     floor.receiveShadow = true;
     scene.add(floor);
 
-    // Subtle reflective grid pattern helper
-    const gridHelper = new THREE.GridHelper(30, 30, 0x9ca3af, 0xd1d5db);
+    // Elegant reflective grid pattern helper
+    const gridHelper = new THREE.GridHelper(30, 30, isHuman ? 0x4a1d52 : 0x9ca3af, isHuman ? 0x240e2b : 0xd1d5db);
     gridHelper.position.y = -1.89;
+    gridHelper.visible = showGrid;
     scene.add(gridHelper);
 
-    // Elegant backdrop cylinder for photographic feel (Cyclorama)
+    // Cyclorama (Elegant photographic studio backdrop)
     const cycGeo = new THREE.CylinderGeometry(15, 15, 10, 32, 1, true, -Math.PI / 2, Math.PI);
     const cycMat = new THREE.MeshStandardMaterial({
-      color: 0xf3f4f6,
+      color: isHuman ? 0x27192b : 0xf3f4f6,
       roughness: 1.0,
       side: THREE.BackSide,
     });
@@ -109,16 +122,88 @@ export const RobotCanvas: React.FC<RobotCanvasProps> = ({
     cyclorama.rotation.y = Math.PI / 2;
     scene.add(cyclorama);
 
-    // --- 6. Lighting system (Dynamic interpolation) ---
-    const ambientLight = new THREE.AmbientLight(0xffffff, 0.8);
+    // --- 6. BACKGROUND OFFICE / WINDOW SYSTEM (Only for EXECUTIVE "MUHAMAD") ---
+    const bgGroup = new THREE.Group();
+    scene.add(bgGroup);
+
+    if (isHuman) {
+      // 1. Skyscraper Towers with warm golden illuminated office windows
+      const seedRandom = (s: number) => {
+        const x = Math.sin(s) * 10000;
+        return x - Math.floor(x);
+      };
+
+      for (let i = 0; i < 7; i++) {
+        const rVal = seedRandom(i + 13);
+        const bHeight = 3.5 + rVal * 4.5;
+        const bWidth = 0.7 + seedRandom(i + 47) * 0.9;
+        
+        const bGeo = new THREE.BoxGeometry(bWidth, bHeight, 0.4);
+        const bMat = new THREE.MeshStandardMaterial({
+          color: 0x140e1b, // Dark purple-blue silhouette
+          roughness: 0.9,
+          metalness: 0.2,
+        });
+        const building = new THREE.Mesh(bGeo, bMat);
+        // Distribute towers across the background
+        building.position.set(-4.2 + i * 1.4, -1.9 + bHeight / 2, -6.5);
+        bgGroup.add(building);
+
+        // Add a matrix of windows
+        const winGeo = new THREE.PlaneGeometry(0.05, 0.05);
+        const winMat = new THREE.MeshBasicMaterial({ color: 0xffd166 }); // warm golden light
+
+        for (let y = 0.4; y < bHeight - 0.4; y += 0.35) {
+          for (let x = -bWidth / 2 + 0.12; x < bWidth / 2 - 0.12; x += 0.22) {
+            if (seedRandom(x * 10 + y * 20 + i) > 0.4) {
+              const win = new THREE.Mesh(winGeo, winMat);
+              win.position.set(x, y - bHeight / 2, 0.205);
+              building.add(win);
+            }
+          }
+        }
+      }
+
+      // 2. High-rise Office Double-Paned Glass Wall Frames
+      const windowFrameMat = new THREE.MeshStandardMaterial({ 
+        color: 0x22132b, 
+        roughness: 0.4,
+        metalness: 0.4 
+      });
+      
+      // Horizontal upper beam
+      const frameTop = new THREE.Mesh(new THREE.BoxGeometry(10, 0.15, 0.2), windowFrameMat);
+      frameTop.position.set(0, 2.4, -4.5);
+      bgGroup.add(frameTop);
+
+      // Horizontal mid divider beam
+      const frameMid = new THREE.Mesh(new THREE.BoxGeometry(10, 0.08, 0.15), windowFrameMat);
+      frameMid.position.set(0, 0.6, -4.5);
+      bgGroup.add(frameMid);
+
+      // Horizontal lower sill
+      const frameBottom = new THREE.Mesh(new THREE.BoxGeometry(10, 0.15, 0.2), windowFrameMat);
+      frameBottom.position.set(0, -1.8, -4.5);
+      bgGroup.add(frameBottom);
+
+      // Vertical structural column dividers
+      for (let xOffset of [-2.4, 0.0, 2.4]) {
+        const frameVert = new THREE.Mesh(new THREE.BoxGeometry(0.12, 4.4, 0.2), windowFrameMat);
+        frameVert.position.set(xOffset, 0.3, -4.5);
+        bgGroup.add(frameVert);
+      }
+    }
+
+    // --- 7. Lighting System ---
+    const ambientLight = new THREE.AmbientLight(0xffffff, isHuman ? 0.7 : 0.8);
     scene.add(ambientLight);
 
-    // Key light (casts soft shadows)
-    const keyLight = new THREE.DirectionalLight(0xffffff, 1.8);
+    // Key Light (casts soft shadows on characters)
+    const keyLight = new THREE.DirectionalLight(0xffffff, isHuman ? 1.5 : 1.8);
     keyLight.position.set(4, 5, 5);
     keyLight.castShadow = true;
-    keyLight.shadow.mapSize.width = 2048;
-    keyLight.shadow.mapSize.height = 2048;
+    keyLight.shadow.mapSize.width = 1024;
+    keyLight.shadow.mapSize.height = 1024;
     keyLight.shadow.camera.near = 1;
     keyLight.shadow.camera.far = 12;
     keyLight.shadow.camera.left = -2;
@@ -129,374 +214,607 @@ export const RobotCanvas: React.FC<RobotCanvasProps> = ({
     scene.add(keyLight);
 
     // Warm fill light
-    const fillLight = new THREE.DirectionalLight(0xfef08a, 0.4);
+    const fillLight = new THREE.DirectionalLight(isHuman ? 0xffb703 : 0xfef08a, isHuman ? 0.6 : 0.4);
     fillLight.position.set(-4, 2, 2);
     scene.add(fillLight);
 
-    // Stylized colored rim light from behind for profile separation
-    const rimLight = new THREE.DirectionalLight(0x60a5fa, 1.2);
+    // Colored rim light for silhouette backlighting
+    const rimLight = new THREE.DirectionalLight(isHuman ? 0xfb8500 : 0x60a5fa, isHuman ? 1.4 : 1.25);
     rimLight.position.set(-3, 3, -4);
     scene.add(rimLight);
 
-    // Glowing eye point light to place elegant volumetric colored reflections on face mechanics
+    // Eyes INNER GLOW (only active for Robot)
     const eyesInnerGlow = new THREE.PointLight(0x00d2ff, 1.5, 3);
     eyesInnerGlow.position.set(0, 0.15, 0.5);
-    scene.add(eyesInnerGlow);
-
-    // --- 7. Robot Bust Construction ---
-    // Materials
-    const chassisMat = new THREE.MeshPhysicalMaterial({
-      color: 0xfbfbfb,
-      roughness: 0.18,
-      metalness: 0.1,
-      clearcoat: 0.9,
-      clearcoatRoughness: 0.1,
-    });
-
-    const darkMechMat = new THREE.MeshStandardMaterial({
-      color: 0x18181f,
-      roughness: 0.35,
-      metalness: 0.7,
-    });
-
-    const chromeMat = new THREE.MeshStandardMaterial({
-      color: 0xd1d5db,
-      roughness: 0.1,
-      metalness: 0.95,
-    });
-
-    const eyeGlowMat = new THREE.MeshStandardMaterial({
-      color: 0x050510,
-      emissive: 0x00d2ff,
-      emissiveIntensity: 3.5,
-      roughness: 0.1,
-    });
-
-    const earpodGlowMat = new THREE.MeshStandardMaterial({
-      color: 0x050510,
-      emissive: 0x00ffcc,
-      emissiveIntensity: 2.5,
-      roughness: 0.2,
-    });
-
-    const innerMouthMat = new THREE.MeshStandardMaterial({
-      color: 0x08080c,
-      roughness: 0.8,
-      metalness: 0.2,
-    });
-
-    // Main robot assembly group
-    const robotGroup = new THREE.Group();
-    robotGroup.position.y = -0.3; // Center the bust nicely in frame
-    scene.add(robotGroup);
-
-    // A. Torso Group
-    const torsoGroup = new THREE.Group();
-    robotGroup.add(torsoGroup);
-
-    // Chest primary body shape
-    const chestGeo = new THREE.CylinderGeometry(1.0, 0.65, 1.3, 32);
-    const chestMain = new THREE.Mesh(chestGeo, chassisMat);
-    chestMain.scale.set(1.1, 1.0, 0.65);
-    chestMain.position.y = -1.2;
-    chestMain.castShadow = true;
-    chestMain.receiveShadow = true;
-    torsoGroup.add(chestMain);
-
-    // Subtly raised premium collar plate (breastplate)
-    const collarGeo = new THREE.CylinderGeometry(0.85, 0.60, 0.7, 32);
-    const collarPlate = new THREE.Mesh(collarGeo, chassisMat);
-    collarPlate.scale.set(1.15, 1.0, 0.68);
-    collarPlate.position.set(0, -0.9, 0.05);
-    collarPlate.castShadow = true;
-    torsoGroup.add(collarPlate);
-
-    // Glowing core bar inside the chest plate
-    const coreLEDGeo = new THREE.BoxGeometry(0.06, 0.45, 0.05);
-    const coreLED = new THREE.Mesh(coreLEDGeo, eyeGlowMat);
-    coreLED.position.set(0, -1.0, 0.52);
-    torsoGroup.add(coreLED);
-
-    // Dark trim collar bone / Clavicle structure
-    const clavicleBarGeo = new THREE.CylinderGeometry(0.08, 0.08, 1.7, 16);
-    const clavicleBar = new THREE.Mesh(clavicleBarGeo, chromeMat);
-    clavicleBar.rotation.z = Math.PI / 2;
-    clavicleBar.position.set(0, -0.65, 0.0);
-    torsoGroup.add(clavicleBar);
-
-    // Clavicle outer caps
-    const clavicleCapL = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.15, 16), darkMechMat);
-    clavicleCapL.rotation.z = Math.PI / 2;
-    clavicleCapL.position.set(-0.85, -0.65, 0.0);
-    torsoGroup.add(clavicleCapL);
-
-    const clavicleCapR = clavicleCapL.clone();
-    clavicleCapR.position.x = 0.85;
-    torsoGroup.add(clavicleCapR);
-
-    // B. Mechanical Shoulder Joints & Pauldrons
-    const shoulderL = new THREE.Group();
-    shoulderL.position.set(-1.1, -1.0, 0.0);
-    torsoGroup.add(shoulderL);
-
-    const jointSphL = new THREE.Mesh(new THREE.SphereGeometry(0.24, 32, 24), darkMechMat);
-    shoulderL.add(jointSphL);
-
-    // Elegant outer white pauldron covering the shoulder
-    const pauldronGeo = new THREE.SphereGeometry(0.35, 32, 24, 0, Math.PI * 2, 0, Math.PI * 0.52);
-    const pauldronL = new THREE.Mesh(pauldronGeo, chassisMat);
-    pauldronL.rotation.z = Math.PI / 4;
-    pauldronL.position.set(-0.05, 0.08, 0.0);
-    pauldronL.castShadow = true;
-    shoulderL.add(pauldronL);
-
-    // Mirror for Right Shoulder
-    const shoulderR = new THREE.Group();
-    shoulderR.position.set(1.1, -1.0, 0.0);
-    torsoGroup.add(shoulderR);
-
-    const jointSphR = new THREE.Mesh(new THREE.SphereGeometry(0.24, 32, 24), darkMechMat);
-    shoulderR.add(jointSphR);
-
-    const pauldronR = pauldronL.clone();
-    pauldronR.rotation.z = -Math.PI / 4;
-    pauldronR.position.x = 0.05;
-    shoulderR.add(pauldronR);
-
-    // C. Neck Assembly
-    const neckGroup = new THREE.Group();
-    neckGroup.position.set(0, -0.55, -0.05);
-    robotGroup.add(neckGroup);
-
-    // Chrome central spindle
-    const neckSpine = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.55, 32), chromeMat);
-    neckSpine.position.y = 0.15;
-    neckSpine.castShadow = true;
-    neckGroup.add(neckSpine);
-
-    // Blue glowing LED support rings on the neck spine
-    const neckRingLGeo = new THREE.CylinderGeometry(0.155, 0.155, 0.04, 32);
-    const neckRing1 = new THREE.Mesh(neckRingLGeo, eyeGlowMat);
-    neckRing1.position.y = 0.25;
-    neckGroup.add(neckRing1);
-
-    const neckRing2 = neckRing1.clone();
-    neckRing2.position.y = 0.08;
-    neckGroup.add(neckRing2);
-
-    // Neck secondary support piston rods (left and right back)
-    const pistonL = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.45, 12), darkMechMat);
-    pistonL.position.set(-0.16, 0.15, -0.1);
-    pistonL.rotation.z = 0.1;
-    neckGroup.add(pistonL);
-
-    const pistonR = pistonL.clone();
-    pistonR.position.x = 0.16;
-    pistonR.rotation.z = -0.1;
-    neckGroup.add(pistonR);
-
-    // D. Head assembly (Pivots for mouse-tracking + speaking)
-    const headGroup = new THREE.Group();
-    // Position head slightly above neck center
-    headGroup.position.set(0, 0.18, 0);
-    robotGroup.add(headGroup);
-
-    // Upper Head Group: includes skull, visor, eyes, ears, top elements
-    const upperHeadGroup = new THREE.Group();
-    headGroup.add(upperHeadGroup);
-
-    // 1. Skull cranial dome: white glossy sphere sliced off
-    const brainCaseGeo = new THREE.SphereGeometry(0.58, 32, 24, 0, Math.PI * 2, 0, Math.PI * 0.72);
-    const cerebralShell = new THREE.Mesh(brainCaseGeo, chassisMat);
-    cerebralShell.scale.set(1.0, 1.0, 1.08); // Sleek slightly elongated head depth
-    cerebralShell.position.set(0, 0.05, -0.05);
-    cerebralShell.castShadow = true;
-    cerebralShell.receiveShadow = true;
-    upperHeadGroup.add(cerebralShell);
-
-    // Sleek forehead visual plate
-    const foreheadGeo = new THREE.CylinderGeometry(0.48, 0.48, 0.2, 32, 1, false, -1.1, 2.2);
-    const forehead = new THREE.Mesh(foreheadGeo, chassisMat);
-    forehead.rotation.x = Math.PI / 2.5;
-    forehead.position.set(0, 0.32, 0.2);
-    upperHeadGroup.add(forehead);
-
-    // 2. Visor frame (Dark band across face for eyes socket)
-    const visorFrameGeo = new THREE.CylinderGeometry(0.55, 0.55, 0.28, 32, 1, false, -1.0, 2.0);
-    const visorFrame = new THREE.Mesh(visorFrameGeo, darkMechMat);
-    visorFrame.rotation.x = Math.PI / 40;
-    visorFrame.position.set(0, 0.12, 0.05);
-    visorFrame.scale.set(1.02, 1.0, 1.05);
-    upperHeadGroup.add(visorFrame);
-
-    // Ultra shiny dark screen overlay (where eyes reside)
-    const visorGlassGeo = new THREE.CylinderGeometry(0.555, 0.555, 0.22, 32, 1, false, -0.85, 1.7);
-    const visorGlass = new THREE.Mesh(visorGlassGeo, new THREE.MeshStandardMaterial({
-      color: 0x050508,
-      roughness: 0.05,
-      metalness: 0.9,
-    }));
-    visorGlass.rotation.x = Math.PI / 40;
-    visorGlass.position.set(0, 0.12, 0.055);
-    visorGlass.scale.set(1.02, 1.01, 1.06);
-    upperHeadGroup.add(visorGlass);
-
-    // 3. Futuristic Glowing Eyes (Aesthetic blue strip bar eyes)
-    const eyeGeo = new THREE.BoxGeometry(0.18, 0.026, 0.02);
-    
-    // Left eye mesh
-    const eyeL = new THREE.Mesh(eyeGeo, eyeGlowMat);
-    eyeL.position.set(-0.18, 0.12, 0.52);
-    eyeL.rotation.y = 0.32; // Angled outward slightly like humanoid eyes
-    eyeL.rotation.z = -0.02;
-    upperHeadGroup.add(eyeL);
-
-    // Right eye mesh
-    const eyeR = new THREE.Mesh(eyeGeo, eyeGlowMat);
-    eyeR.position.set(0.18, 0.12, 0.52);
-    eyeR.rotation.y = -0.32;
-    eyeR.rotation.z = 0.02;
-    upperHeadGroup.add(eyeR);
-
-    // 4. Ear-Pods (Iconic scifi ear design left and right)
-    // Left Ear-Pod Group
-    const earpodL = new THREE.Group();
-    earpodL.position.set(-0.56, 0.08, -0.08);
-    // Rotate to face outwards
-    earpodL.rotation.y = Math.PI / 2;
-    upperHeadGroup.add(earpodL);
-
-    // Outer white sleeve ring
-    const podBaseWhiteL = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.08, 32), chassisMat);
-    podBaseWhiteL.rotation.x = Math.PI / 2;
-    earpodL.add(podBaseWhiteL);
-
-    // Dark grey inner metallic core
-    const podCoreL = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.11, 32), darkMechMat);
-    podCoreL.rotation.x = Math.PI / 2;
-    earpodL.add(podCoreL);
-
-    // Concentric blue indicator LED torus ring
-    const podLEDRingL = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.015, 8, 32), earpodGlowMat);
-    podLEDRingL.position.y = 0.06; // Raised outwards
-    podLEDRingL.rotation.x = Math.PI / 2;
-    earpodL.add(podLEDRingL);
-
-    // Chrome center tip
-    const podCapL = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.14, 16), chromeMat);
-    podCapL.rotation.x = Math.PI / 2;
-    earpodL.add(podCapL);
-
-    // Sleek antenna rod pointing backwards/upwards
-    const antennaL = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.005, 0.38, 8), chromeMat);
-    antennaL.position.set(0.0, 0.04, -0.15);
-    antennaL.rotation.x = -Math.PI / 4;
-    earpodL.add(antennaL);
-
-    // Right Ear-Pod Group (Mirror)
-    const earpodR = new THREE.Group();
-    earpodR.position.set(0.56, 0.08, -0.08);
-    earpodR.rotation.y = -Math.PI / 2;
-    upperHeadGroup.add(earpodR);
-
-    // Outer white sleeve ring
-    const podBaseWhiteR = podBaseWhiteL.clone();
-    earpodR.add(podBaseWhiteR);
-
-    // Dark grey inner metallic core
-    const podCoreR = podCoreL.clone();
-    earpodR.add(podCoreR);
-
-    // Concentric blue indicator LED torus ring
-    const podLEDRingR = podLEDRingL.clone();
-    earpodR.add(podLEDRingR);
-
-    // Chrome center tip
-    const podCapR = podCapL.clone();
-    earpodR.add(podCapR);
-
-    // Sleek antenna rod
-    const antennaR = antennaL.clone();
-    earpodR.add(antennaR);
-
-    // 5. Back Skull vent plate cover for high technical detail
-    const ventPlate = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.42, 0.06), darkMechMat);
-    ventPlate.position.set(0, 0.12, -0.56);
-    upperHeadGroup.add(ventPlate);
-
-    const ventRib = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.02, 0.08), chromeMat);
-    for (let i = 0; i < 4; i++) {
-      const rib = ventRib.clone();
-      rib.position.set(0, 0.12 * i - 0.18, 0);
-      ventPlate.add(rib);
+    if (!isHuman) {
+      scene.add(eyesInnerGlow);
     }
 
-    // 6. Jaw Group (Lower face / Chin shield) - Mounted on rear hinge pivot
-    // Hinge is set back slightly at z = -0.1, y = -0.1 relative to head center to rotate naturally
-    const jawPivotGroup = new THREE.Group();
-    jawPivotGroup.position.set(0, -0.08, -0.05);
-    headGroup.add(jawPivotGroup);
 
-    // Dark interior mouth plate (keeps mouth cavity dark when speaking)
-    const mouthBackplate = new THREE.Mesh(new THREE.SphereGeometry(0.42, 16, 12), innerMouthMat);
-    mouthBackplate.scale.set(1, 1.1, 0.85);
-    mouthBackplate.position.set(0, 0.06, 0.0);
-    upperHeadGroup.add(mouthBackplate);
+    // --- 8. CHARACTER GENERATION & ASSEMBLY ---
+    // Universal character container group
+    const charGroup = new THREE.Group();
+    charGroup.position.set(0, -0.3, 0);
+    scene.add(charGroup);
 
-    // Sleek dynamic white outer jaw plate (chin cover)
-    // Create detailed jaw parts: cheek sides sweeping up to the ears, and full chin capsule
-    const jawGroup = new THREE.Group();
-    jawGroup.position.set(0, 0, 0); // Local origin is the hinge
-    jawPivotGroup.add(jawGroup);
+    // ----------------------------------------
+    // CASE A: FUTURISTIC XENON ROBOT MODEL
+    // ----------------------------------------
+    let robotTorsoGroup = new THREE.Group();
+    let robotHeadGroup = new THREE.Group();
+    let robotUpperHeadGroup = new THREE.Group();
+    let robotJawGroup = new THREE.Group();
+    let robotShoulderL = new THREE.Group();
+    let robotShoulderR = new THREE.Group();
+    let robotChestMain: THREE.Mesh | null = null;
+    let eyeGlowMat = new THREE.MeshStandardMaterial();
 
-    // Chin casing: rounded cylinder tapered
-    const jawChinGeo = new THREE.CylinderGeometry(0.48, 0.28, 0.44, 32);
-    const jawChin = new THREE.Mesh(jawChinGeo, chassisMat);
-    jawChin.scale.set(1.0, 1.0, 0.62);
-    jawChin.position.set(0, -0.22, 0.22);
-    jawChin.rotation.x = -Math.PI / 18;
-    jawChin.castShadow = true;
-    jawChin.receiveShadow = true;
-    jawGroup.add(jawChin);
+    // ----------------------------------------
+    // CASE B: EXECUTIVE PRESENTER (HUMAN MODE)
+    // ----------------------------------------
+    let humanTorsoGroup = new THREE.Group();
+    let humanHeadGroup = new THREE.Group();
+    let humanJawGroup = new THREE.Group();
+    let humanLipUpper: THREE.Mesh | null = null;
+    let humanLipLower: THREE.Mesh | null = null;
+    let humanChinMesh: THREE.Mesh | null = null;
 
-    // Sleek metallic silver chin cap overlay
-    const chinTipGeo = new THREE.CylinderGeometry(0.24, 0.14, 0.18, 16);
-    const chinTip = new THREE.Mesh(chinTipGeo, chromeMat);
-    chinTip.scale.set(1.0, 1.0, 0.65);
-    chinTip.position.set(0, -0.38, 0.3);
-    chinTip.rotation.x = -Math.PI / 18;
-    jawGroup.add(chinTip);
+    // Interactive explanatory arms/hands for the human
+    let armL = new THREE.Group();
+    let armR = new THREE.Group();
+    let elbowL = new THREE.Group();
+    let elbowR = new THREE.Group();
+    let handLGroup = new THREE.Group();
+    let handRGroup = new THREE.Group();
 
-    // Left jaw cheek wing sweeping backwards
-    const cheekWingGeo = new THREE.BoxGeometry(0.12, 0.24, 0.35);
-    const cheekWingL = new THREE.Mesh(cheekWingGeo, chassisMat);
-    cheekWingL.position.set(-0.42, -0.1, 0.05);
-    cheekWingL.rotation.set(-0.2, 0.4, 0.3);
-    jawGroup.add(cheekWingL);
+    if (!isHuman) {
+      // Build futuristic glossy robot
+      const chassisMat = new THREE.MeshPhysicalMaterial({
+        color: 0xfbfbfb,
+        roughness: 0.18,
+        metalness: 0.1,
+        clearcoat: 0.9,
+        clearcoatRoughness: 0.1,
+      });
 
-    // Right jaw cheek wing mirror
-    const cheekWingR = cheekWingL.clone();
-    cheekWingR.position.x = 0.42;
-    cheekWingR.rotation.set(-0.2, -0.4, -0.3);
-    jawGroup.add(cheekWingR);
+      const darkMechMat = new THREE.MeshStandardMaterial({
+        color: 0x18181f,
+        roughness: 0.35,
+        metalness: 0.7,
+      });
 
-    // --- Initial Pose ---
-    // Make the robot stand in a subtle 'thoughtful/thinking' posture
-    robotGroup.rotation.y = -0.15; // subtle tilt sideways
-    headGroup.rotation.y = 0.12;
-    headGroup.rotation.x = 0.05;
-    headGroup.rotation.z = -0.05;
+      const chromeMat = new THREE.MeshStandardMaterial({
+        color: 0xd1d5db,
+        roughness: 0.1,
+        metalness: 0.95,
+      });
 
-    // --- 8. Event Listeners & Interactions ---
+      eyeGlowMat = new THREE.MeshStandardMaterial({
+        color: 0x050510,
+        emissive: 0x00d2ff,
+        emissiveIntensity: 3.5,
+        roughness: 0.1,
+      });
+
+      const earpodGlowMat = new THREE.MeshStandardMaterial({
+        color: 0x050510,
+        emissive: 0x00ffcc,
+        emissiveIntensity: 2.5,
+        roughness: 0.2,
+      });
+
+      const innerMouthMat = new THREE.MeshStandardMaterial({
+        color: 0x08080c,
+        roughness: 0.8,
+        metalness: 0.2,
+      });
+
+      charGroup.add(robotTorsoGroup);
+
+      // Chest
+      const chestGeo = new THREE.CylinderGeometry(1.0, 0.65, 1.3, 32);
+      robotChestMain = new THREE.Mesh(chestGeo, chassisMat);
+      robotChestMain.scale.set(1.1, 1.0, 0.65);
+      robotChestMain.position.y = -1.2;
+      robotChestMain.castShadow = true;
+      robotChestMain.receiveShadow = true;
+      robotTorsoGroup.add(robotChestMain);
+
+      // Collar plate
+      const collarPlate = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.60, 0.7, 32), chassisMat);
+      collarPlate.scale.set(1.15, 1.0, 0.68);
+      collarPlate.position.set(0, -0.9, 0.05);
+      collarPlate.castShadow = true;
+      robotTorsoGroup.add(collarPlate);
+
+      // Chest Core LED
+      const coreLED = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.45, 0.05), eyeGlowMat);
+      coreLED.position.set(0, -1.0, 0.52);
+      robotTorsoGroup.add(coreLED);
+
+      // Clavicle
+      const clavicleBar = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 1.7, 16), chromeMat);
+      clavicleBar.rotation.z = Math.PI / 2;
+      clavicleBar.position.set(0, -0.65, 0.0);
+      robotTorsoGroup.add(clavicleBar);
+
+      const clavicleCapL = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.15, 16), darkMechMat);
+      clavicleCapL.rotation.z = Math.PI / 2;
+      clavicleCapL.position.set(-0.85, -0.65, 0.0);
+      robotTorsoGroup.add(clavicleCapL);
+
+      const clavicleCapR = clavicleCapL.clone();
+      clavicleCapR.position.x = 0.85;
+      robotTorsoGroup.add(clavicleCapR);
+
+      // Shoulders
+      robotShoulderL.position.set(-1.1, -1.0, 0.0);
+      robotTorsoGroup.add(robotShoulderL);
+      robotShoulderL.add(new THREE.Mesh(new THREE.SphereGeometry(0.24, 32, 24), darkMechMat));
+      const pauldronL = new THREE.Mesh(new THREE.SphereGeometry(0.35, 32, 24, 0, Math.PI * 2, 0, Math.PI * 0.52), chassisMat);
+      pauldronL.rotation.z = Math.PI / 4;
+      pauldronL.position.set(-0.05, 0.08, 0.0);
+      robotShoulderL.add(pauldronL);
+
+      robotShoulderR.position.set(1.1, -1.0, 0.0);
+      robotTorsoGroup.add(robotShoulderR);
+      robotShoulderR.add(new THREE.Mesh(new THREE.SphereGeometry(0.24, 32, 24), darkMechMat));
+      const pauldronR = pauldronL.clone();
+      pauldronR.rotation.z = -Math.PI / 4;
+      pauldronR.position.x = 0.05;
+      robotShoulderR.add(pauldronR);
+
+      // Neck
+      const neckGroup = new THREE.Group();
+      neckGroup.position.set(0, -0.55, -0.05);
+      charGroup.add(neckGroup);
+      neckGroup.add(new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.55, 32), chromeMat));
+      const neckRing1 = new THREE.Mesh(new THREE.CylinderGeometry(0.155, 0.155, 0.04, 32), eyeGlowMat);
+      neckRing1.position.y = 0.25;
+      neckGroup.add(neckRing1);
+      const neckRing2 = neckRing1.clone();
+      neckRing2.position.y = 0.08;
+      neckGroup.add(neckRing2);
+
+      // Head
+      robotHeadGroup.position.set(0, 0.18, 0);
+      charGroup.add(robotHeadGroup);
+      robotHeadGroup.add(robotUpperHeadGroup);
+
+      // Skull dome
+      const cerebralShell = new THREE.Mesh(new THREE.SphereGeometry(0.58, 32, 24, 0, Math.PI * 2, 0, Math.PI * 0.72), chassisMat);
+      cerebralShell.scale.set(1.0, 1.0, 1.08);
+      cerebralShell.position.set(0, 0.05, -0.05);
+      cerebralShell.castShadow = true;
+      robotUpperHeadGroup.add(cerebralShell);
+
+      // forehead
+      const forehead = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.48, 0.2, 32, 1, false, -1.1, 2.2), chassisMat);
+      forehead.rotation.x = Math.PI / 2.5;
+      forehead.position.set(0, 0.32, 0.2);
+      robotUpperHeadGroup.add(forehead);
+
+      // Visor
+      const visorFrame = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.28, 32, 1, false, -1.0, 2.0), darkMechMat);
+      visorFrame.rotation.x = Math.PI / 40;
+      visorFrame.position.set(0, 0.12, 0.05);
+      visorFrame.scale.set(1.02, 1.0, 1.05);
+      robotUpperHeadGroup.add(visorFrame);
+
+      const visorGlass = new THREE.Mesh(new THREE.CylinderGeometry(0.555, 0.555, 0.22, 32, 1, false, -0.85, 1.7), new THREE.MeshStandardMaterial({
+        color: 0x050508,
+        roughness: 0.05,
+        metalness: 0.9,
+      }));
+      visorGlass.rotation.x = Math.PI / 40;
+      visorGlass.position.set(0, 0.12, 0.055);
+      visorGlass.scale.set(1.02, 1.01, 1.06);
+      robotUpperHeadGroup.add(visorGlass);
+
+      // Eyes
+      const eyeGeo = new THREE.BoxGeometry(0.18, 0.026, 0.02);
+      const eyeL = new THREE.Mesh(eyeGeo, eyeGlowMat);
+      eyeL.position.set(-0.18, 0.12, 0.52);
+      eyeL.rotation.y = 0.32;
+      robotUpperHeadGroup.add(eyeL);
+
+      const eyeR = new THREE.Mesh(eyeGeo, eyeGlowMat);
+      eyeR.position.set(0.18, 0.12, 0.52);
+      eyeR.rotation.y = -0.32;
+      robotUpperHeadGroup.add(eyeR);
+
+      // Scifi Ear Pods
+      const earpodL = new THREE.Group();
+      earpodL.position.set(-0.56, 0.08, -0.08);
+      earpodL.rotation.y = Math.PI / 2;
+      robotUpperHeadGroup.add(earpodL);
+      earpodL.add(new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.08, 32), chassisMat));
+      const podCoreL = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.11, 32), darkMechMat);
+      podCoreL.rotation.x = Math.PI / 2;
+      earpodL.add(podCoreL);
+      const podLEDRingL = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.015, 8, 32), earpodGlowMat);
+      podLEDRingL.position.y = 0.06;
+      podLEDRingL.rotation.x = Math.PI / 2;
+      earpodL.add(podLEDRingL);
+      const antennaL = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.005, 0.38, 8), chromeMat);
+      antennaL.position.set(0.0, 0.04, -0.15);
+      antennaL.rotation.x = -Math.PI / 4;
+      earpodL.add(antennaL);
+
+      const earpodR = new THREE.Group();
+      earpodR.position.set(0.56, 0.08, -0.08);
+      earpodR.rotation.y = -Math.PI / 2;
+      robotUpperHeadGroup.add(earpodR);
+      earpodR.add(new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.08, 32), chassisMat));
+      const podCoreR = podCoreL.clone();
+      earpodR.add(podCoreR);
+      const podLEDRingR = podLEDRingL.clone();
+      earpodR.add(podLEDRingR);
+      const antennaR = antennaL.clone();
+      earpodR.add(antennaR);
+
+      // Jaw and mouth backplate
+      const mouthBackplate = new THREE.Mesh(new THREE.SphereGeometry(0.42, 16, 12), innerMouthMat);
+      mouthBackplate.scale.set(1, 1.1, 0.85);
+      mouthBackplate.position.set(0, 0.06, 0.0);
+      robotUpperHeadGroup.add(mouthBackplate);
+
+      robotJawGroup.position.set(0, -0.08, -0.05);
+      robotHeadGroup.add(robotJawGroup);
+
+      const robotJawModelGroup = new THREE.Group();
+      robotJawGroup.add(robotJawModelGroup);
+
+      const jawChin = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.28, 0.44, 32), chassisMat);
+      jawChin.scale.set(1.0, 1.0, 0.62);
+      jawChin.position.set(0, -0.22, 0.22);
+      jawChin.rotation.x = -Math.PI / 18;
+      jawChin.castShadow = true;
+      robotJawModelGroup.add(jawChin);
+
+      const chinTip = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.14, 0.18, 16), chromeMat);
+      chinTip.scale.set(1.0, 1.0, 0.65);
+      chinTip.position.set(0, -0.38, 0.3);
+      chinTip.rotation.x = -Math.PI / 18;
+      robotJawModelGroup.add(chinTip);
+
+      const cheekWingL = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.24, 0.35), chassisMat);
+      cheekWingL.position.set(-0.42, -0.1, 0.05);
+      cheekWingL.rotation.set(-0.2, 0.4, 0.3);
+      robotJawModelGroup.add(cheekWingL);
+
+      const cheekWingR = cheekWingL.clone();
+      cheekWingR.position.x = 0.42;
+      cheekWingR.rotation.set(-0.2, -0.4, -0.3);
+      robotJawModelGroup.add(cheekWingR);
+
+      // Default posture for robot
+      charGroup.rotation.y = -0.15;
+      robotHeadGroup.rotation.y = 0.12;
+      robotHeadGroup.rotation.x = 0.05;
+      robotHeadGroup.rotation.z = -0.05;
+
+    } else {
+      // ----------------------------------------
+      // CASE B: EXECUTIVE "MUHAMAD" (HUMAN CHASSIS)
+      // ----------------------------------------
+      const skinMat = new THREE.MeshStandardMaterial({
+        color: 0xdfab8e, // Warm handsome Indonesian skin tone
+        roughness: 0.58,
+        metalness: 0.02
+      });
+
+      const suitMat = new THREE.MeshStandardMaterial({
+        color: 0x1d3557, // Deep formal navy blue suit
+        roughness: 0.48,
+        metalness: 0.08
+      });
+
+      const lapelMat = new THREE.MeshStandardMaterial({
+        color: 0x111e30, // Sharp dark navy lapels
+        roughness: 0.3
+      });
+
+      const shirtMat = new THREE.MeshStandardMaterial({
+        color: 0xf3f4f6, // Bright white pressed shirt
+        roughness: 0.65
+      });
+
+      const tieMat = new THREE.MeshStandardMaterial({
+        color: 0x991b1b, // Silk Burgundy/Maroon tie
+        roughness: 0.35,
+        metalness: 0.1
+      });
+
+      const goldMat = new THREE.MeshStandardMaterial({
+        color: 0xd4af37, // Executive luxury gold ring/watch/clip
+        roughness: 0.12,
+        metalness: 0.95
+      });
+
+      const darkCoreMat = new THREE.MeshStandardMaterial({
+        color: 0x18181f,
+        roughness: 0.4
+      });
+
+      const hairMat = new THREE.MeshStandardMaterial({
+        color: 0x1f1915, // Styled dark-brown/charcoal hair
+        roughness: 0.85
+      });
+
+      const scleraMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.1 });
+      const pupilMat = new THREE.MeshStandardMaterial({ color: 0x121214, roughness: 0.15 });
+
+      charGroup.add(humanTorsoGroup);
+
+      // 1. Suited Human chest shape
+      const suitTorsoGeo = new THREE.CylinderGeometry(0.85, 0.52, 1.4, 32);
+      const suitTorso = new THREE.Mesh(suitTorsoGeo, suitMat);
+      suitTorso.scale.set(1.08, 1.0, 0.65);
+      suitTorso.position.y = -1.25;
+      suitTorso.castShadow = true;
+      suitTorso.receiveShadow = true;
+      humanTorsoGroup.add(suitTorso);
+
+      // White collar peeking out
+      const shirtCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.25, 0.22, 16), shirtMat);
+      shirtCollar.position.set(0, -0.6, 0.0);
+      shirtCollar.scale.set(1.0, 1.0, 0.92);
+      humanTorsoGroup.add(shirtCollar);
+
+      // Sharp Suit lapels V-opening
+      const lapelL = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.75, 0.05), lapelMat);
+      lapelL.rotation.z = 0.26;
+      lapelL.position.set(-0.24, -0.98, 0.34);
+      humanTorsoGroup.add(lapelL);
+
+      const lapelR = lapelL.clone();
+      lapelR.rotation.z = -0.26;
+      lapelR.position.x = 0.24;
+      humanTorsoGroup.add(lapelR);
+
+      // Formal silk tie knot and body
+      const tieKnot = new THREE.Mesh(new THREE.SphereGeometry(0.065, 12, 12), tieMat);
+      tieKnot.position.set(0, -0.68, 0.34);
+      tieKnot.scale.set(1, 1, 0.5);
+      humanTorsoGroup.add(tieKnot);
+
+      const tieBody = new THREE.Mesh(new THREE.ConeGeometry(0.065, 0.55, 4), tieMat);
+      tieBody.position.set(0, -0.95, 0.33);
+      tieBody.scale.set(1, 1, 0.3);
+      humanTorsoGroup.add(tieBody);
+
+      // Gold tie slider clip
+      const tieClip = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.015, 0.01), goldMat);
+      tieClip.position.set(0.035, -0.85, 0.36);
+      humanTorsoGroup.add(tieClip);
+
+      // Pocket square (Elegant detail on his breast pocket)
+      const pocketSquare = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.04, 0.02), shirtMat);
+      pocketSquare.rotation.z = -0.15;
+      pocketSquare.position.set(-0.4, -0.95, 0.33);
+      humanTorsoGroup.add(pocketSquare);
+
+      // 2. Head and Face Structures
+      humanHeadGroup.position.set(0, 0.15, 0);
+      charGroup.add(humanHeadGroup);
+
+      // Tan human neck
+      const humanNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.19, 0.44, 16), skinMat);
+      humanNeck.position.set(0, -0.4, -0.04);
+      humanHeadGroup.add(humanNeck);
+
+      // Realistic skin face sphere
+      const faceSphere = new THREE.Mesh(new THREE.SphereGeometry(0.48, 32, 24), skinMat);
+      faceSphere.scale.set(0.96, 1.05, 1.0);
+      faceSphere.position.set(0, 0.1, -0.05);
+      faceSphere.castShadow = true;
+      humanHeadGroup.add(faceSphere);
+
+      // 3. Styled hair groom (Business crop pompadour)
+      // Use a hemisphere tilted backward so it covers only the top and back of the skull, avoiding the face.
+      const hairCap = new THREE.Mesh(new THREE.SphereGeometry(0.485, 24, 24, 0, Math.PI * 2, 0, Math.PI * 0.5), hairMat);
+      hairCap.position.set(0, 0.16, -0.08);
+      hairCap.rotation.x = -Math.PI / 4; // Tilt back
+      hairCap.scale.set(1.015, 1.04, 1.03);
+      humanHeadGroup.add(hairCap);
+
+      const pompadour = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.22, 0.35), hairMat);
+      pompadour.position.set(0, 0.54, 0.12);
+      pompadour.rotation.x = -0.18;
+      humanHeadGroup.add(pompadour);
+
+      // Sideburns
+      const sideburnL = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.22, 0.12), hairMat);
+      sideburnL.position.set(-0.46, 0.12, 0.04);
+      humanHeadGroup.add(sideburnL);
+
+      const sideburnR = sideburnL.clone();
+      sideburnR.position.x = 0.46;
+      humanHeadGroup.add(sideburnR);
+
+      // Human Ears
+      const earGeo = new THREE.SphereGeometry(0.08, 12, 12);
+      const earL = new THREE.Mesh(earGeo, skinMat);
+      earL.scale.set(0.5, 1.0, 0.7);
+      earL.position.set(-0.47, 0.11, -0.07);
+      earL.rotation.y = 0.2;
+      humanHeadGroup.add(earL);
+
+      const earR = earL.clone();
+      earR.position.x = 0.47;
+      earR.rotation.y = -0.2;
+      humanHeadGroup.add(earR);
+
+      // Sharp human nose
+      const noseGeo = new THREE.ConeGeometry(0.045, 0.17, 4);
+      const nose = new THREE.Mesh(noseGeo, skinMat);
+      nose.position.set(0, 0.08, 0.445);
+      nose.rotation.x = 0.08;
+      humanHeadGroup.add(nose);
+
+      // Subtly groomed jawline stubble model - a lower hemisphere band matching the head sphere exactly
+      const stubbleGeo = new THREE.SphereGeometry(0.481, 24, 12, 0, Math.PI * 2, Math.PI * 0.56, Math.PI * 0.3);
+      const beardMat = new THREE.MeshStandardMaterial({ 
+        color: 0x2a241f, 
+        roughness: 0.95,
+        transparent: true,
+        opacity: 0.85
+      });
+      const beard = new THREE.Mesh(stubbleGeo, beardMat);
+      beard.scale.set(0.965, 1.045, 1.002);
+      beard.position.set(0, 0.1, -0.05); // Match the faceSphere center
+      humanHeadGroup.add(beard);
+
+      // Intelligent dark eyes
+      const eyeBackGeo = new THREE.SphereGeometry(0.065, 8, 8);
+      const eyeLBack = new THREE.Mesh(eyeBackGeo, scleraMat);
+      eyeLBack.scale.set(1.1, 0.65, 0.5);
+      eyeLBack.position.set(-0.15, 0.16, 0.4);
+      humanHeadGroup.add(eyeLBack);
+
+      const eyeRBack = eyeLBack.clone();
+      eyeRBack.position.x = 0.15;
+      humanHeadGroup.add(eyeRBack);
+
+      const pupilL = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 8), pupilMat);
+      pupilL.position.set(-0.15, 0.16, 0.44);
+      humanHeadGroup.add(pupilL);
+
+      const pupilR = pupilL.clone();
+      pupilR.position.x = 0.15;
+      humanHeadGroup.add(pupilR);
+
+      // Sharp eyebrows
+      const eyebrowL = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.024, 0.02), hairMat);
+      eyebrowL.position.set(-0.15, 0.24, 0.44);
+      eyebrowL.rotation.z = 0.06;
+      humanHeadGroup.add(eyebrowL);
+
+      const eyebrowR = eyebrowL.clone();
+      eyebrowR.position.x = 0.15;
+      eyebrowR.rotation.z = -0.06;
+      humanHeadGroup.add(eyebrowR);
+
+      // 4. Dynamic Speech Lip/Smile Sync Group
+      humanJawGroup.position.set(0, -0.06, 0.15);
+      humanHeadGroup.add(humanJawGroup);
+
+      humanChinMesh = new THREE.Mesh(new THREE.SphereGeometry(0.15, 12, 12), skinMat);
+      humanChinMesh.position.set(0, -0.18, 0.26);
+      humanChinMesh.scale.set(1.0, 0.8, 0.9);
+      humanJawGroup.add(humanChinMesh);
+
+      // Handsome mouth lips: smiles warmly
+      const lipMat = new THREE.MeshStandardMaterial({ color: 0xb5705d, roughness: 0.65 });
+      humanLipUpper = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.009, 6, 16, Math.PI), lipMat);
+      humanLipUpper.position.set(0, -0.08, 0.42);
+      humanLipUpper.rotation.x = Math.PI / 2;
+      humanHeadGroup.add(humanLipUpper);
+
+      humanLipLower = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.009, 6, 16, Math.PI), lipMat);
+      humanLipLower.position.set(0, -0.04, 0.27);
+      humanLipLower.rotation.x = -Math.PI / 2;
+      humanJawGroup.add(humanLipLower);
+
+      // 5. INTERACTIVE ARMS FOR SPEECH AND PRESENTING HAND GESTURES
+      // Left Arm assembly (Shoulder pivot)
+      armL.position.set(-0.95, -0.85, 0.0);
+      humanTorsoGroup.add(armL);
+      armL.add(new THREE.Mesh(new THREE.SphereGeometry(0.17, 16, 12), suitMat));
+
+      const upperArmL = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.11, 0.44, 16), suitMat);
+      upperArmL.position.set(-0.11, -0.22, 0.0);
+      upperArmL.rotation.z = 0.22;
+      armL.add(upperArmL);
+
+      elbowL.position.set(-0.22, -0.42, 0.0);
+      armL.add(elbowL);
+      elbowL.add(new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 12), suitMat));
+
+      const forearmL = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.09, 0.44, 16), suitMat);
+      forearmL.position.set(-0.08, -0.22, 0.12);
+      forearmL.rotation.x = 0.5;
+      elbowL.add(forearmL);
+
+      // White shirt cuff lining peeking out
+      const cuffL = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.095, 0.04, 16), shirtMat);
+      cuffL.position.set(-0.08, -0.45, 0.24);
+      cuffL.rotation.x = 0.5;
+      elbowL.add(cuffL);
+
+      // Left hand mesh
+      handLGroup.position.set(-0.08, -0.49, 0.26);
+      elbowL.add(handLGroup);
+      handLGroup.add(new THREE.Mesh(new THREE.SphereGeometry(0.085, 12, 12), skinMat));
+
+      // Palm fingers pointer details
+      const indexFingerL = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.009, 0.065, 8), skinMat);
+      indexFingerL.position.set(0.035, -0.06, 0.03);
+      indexFingerL.rotation.x = 0.45;
+      handLGroup.add(indexFingerL);
+
+
+      // Right Arm assembly (Primary presenting/explaining hand gesture)
+      armR.position.set(0.95, -0.85, 0.0);
+      humanTorsoGroup.add(armR);
+      armR.add(new THREE.Mesh(new THREE.SphereGeometry(0.17, 16, 12), suitMat));
+
+      const upperArmR = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.11, 0.44, 16), suitMat);
+      upperArmR.position.set(0.11, -0.22, 0.0);
+      upperArmR.rotation.z = -0.22;
+      armR.add(upperArmR);
+
+      elbowR.position.set(0.22, -0.42, 0.0);
+      armR.add(elbowR);
+      elbowR.add(new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 12), suitMat));
+
+      const forearmR = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.09, 0.44, 16), suitMat);
+      forearmR.position.set(0.08, -0.22, 0.12);
+      forearmR.rotation.x = 0.5;
+      elbowR.add(forearmR);
+
+      const cuffR = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.095, 0.04, 16), shirtMat);
+      cuffR.position.set(0.08, -0.45, 0.24);
+      cuffR.rotation.x = 0.5;
+      elbowR.add(cuffR);
+
+      // Right hand with luxurious executive watch!
+      handRGroup.position.set(0.08, -0.49, 0.26);
+      elbowR.add(handRGroup);
+      handRGroup.add(new THREE.Mesh(new THREE.SphereGeometry(0.085, 12, 12), skinMat));
+
+      // Golden executive watch
+      const watchStrap = new THREE.Mesh(new THREE.CylinderGeometry(0.096, 0.096, 0.035, 16), goldMat);
+      watchStrap.position.set(0, 0.045, 0);
+      watchStrap.rotation.x = 0.5;
+      handRGroup.add(watchStrap);
+
+      const watchBody = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.015, 16), darkCoreMat);
+      watchBody.position.set(0, 0.045, -0.09);
+      watchBody.rotation.z = Math.PI / 2;
+      handRGroup.add(watchBody);
+
+      // Pointing fingers/palm
+      const indexFingerR = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.009, 0.065, 8), skinMat);
+      indexFingerR.position.set(-0.035, -0.06, 0.03);
+      indexFingerR.rotation.x = 0.45;
+      handRGroup.add(indexFingerR);
+
+      // Initial friendly human gaze stance
+      charGroup.rotation.y = 0.0;
+      humanHeadGroup.rotation.y = 0.0;
+      humanHeadGroup.rotation.x = 0.02;
+    }
+
+    // --- 9. Event Listeners & Interactions ---
     const onMouseMove = (event: MouseEvent) => {
-      // Calculate mouse values from -1 to 1 relative to window size
       stateRef.current.mouseX = (event.clientX / window.innerWidth) * 2 - 1;
       stateRef.current.mouseY = -(event.clientY / window.innerHeight) * 2 + 1;
     };
 
     window.addEventListener('mousemove', onMouseMove);
 
-    // Handle view resize
     const handleResize = () => {
       if (!containerRef.current) return;
       const w = containerRef.current.clientWidth;
@@ -508,7 +826,6 @@ export const RobotCanvas: React.FC<RobotCanvasProps> = ({
 
     window.addEventListener('resize', handleResize);
 
-    // Observe container resize specifically (e.g. sidebar panel shift)
     const resizeObserver = new ResizeObserver(() => {
       requestAnimationFrame(() => {
         handleResize();
@@ -516,10 +833,9 @@ export const RobotCanvas: React.FC<RobotCanvasProps> = ({
     });
     resizeObserver.observe(container);
 
-    // --- 9. Render Loop Animation ---
+    // --- 10. Render Loop Animation ---
     let frameId: number;
     
-    // Variables to generate organic talking jitter
     let targetJawRotX = 0;
     let targetJawPosY = 0;
     let currentJawRotX = 0;
@@ -533,106 +849,159 @@ export const RobotCanvas: React.FC<RobotCanvasProps> = ({
       const time = performance.now() * 0.001;
       stateRef.current.time = time;
 
-      // Ensure stable mouse reading inside loop
       const mx = stateRef.current.mouseX;
       const my = stateRef.current.mouseY;
 
-      // A. Idle Breathing / Pensive Wave Animations
-      // When NOT actively controlled by drag, apply subtle breathing tilts
-      const normalBreathingSpeed = 1.0;
-      const breathingWave = Math.sin(time * normalBreathingSpeed);
-      const neckBreathingWave = Math.sin(time * 0.5);
+      // A. Steady breathing cycles
+      const breathSpeed = isHuman ? 1.2 : 1.0;
+      const breathe = Math.sin(time * breathSpeed);
+      const neckWave = Math.sin(time * 0.6);
 
-      // Subtle expansion/recoiling chest motion
-      chestMain.scale.y = 1.0 + breathingWave * 0.008;
-      
-      // Idle robotic shoulders drifting
-      shoulderL.position.y = -1.0 + breathingWave * 0.01;
-      shoulderR.position.y = -1.0 + breathingWave * 0.01;
+      if (!isHuman) {
+        // Robot Breathing
+        if (robotChestMain) {
+          robotChestMain.scale.y = 1.0 + breathe * 0.008;
+        }
+        robotShoulderL.position.y = -1.0 + breathe * 0.01;
+        robotShoulderR.position.y = -1.0 + breathe * 0.01;
 
-      // B. Mouse-Tracking Camera & Head Movement
-      // The controls handle camera rotation, but the head can turn to gently "gaze" at the mouse pointer
-      // We clamp mouse tracking to avoid unrealistic mechanical breaks
-      const targetGazeY = THREE.MathUtils.clamp(mx * 0.38, -0.5, 0.5);
-      const targetGazeX = THREE.MathUtils.clamp(my * 0.22, -0.3, 0.3);
+        // Robot Head Tracking Gaze
+        const tgY = THREE.MathUtils.clamp(mx * 0.38, -0.5, 0.5);
+        const tgX = THREE.MathUtils.clamp(my * 0.22, -0.3, 0.3);
 
-      // Interpolate the head movement smoothly to the mouse location (Dampen/lerp)
-      headGroup.rotation.y = THREE.MathUtils.lerp(headGroup.rotation.y, targetGazeY + neckBreathingWave * 0.02, 0.05);
-      headGroup.rotation.x = THREE.MathUtils.lerp(headGroup.rotation.x, targetGazeX + breathingWave * 0.015, 0.05);
-      headGroup.rotation.z = THREE.MathUtils.lerp(headGroup.rotation.z, (targetGazeY * 0.15) - 0.03, 0.05);
+        robotHeadGroup.rotation.y = THREE.MathUtils.lerp(robotHeadGroup.rotation.y, tgY + neckWave * 0.02, 0.05);
+        robotHeadGroup.rotation.x = THREE.MathUtils.lerp(robotHeadGroup.rotation.x, tgX + breathe * 0.015, 0.05);
+        robotHeadGroup.rotation.z = THREE.MathUtils.lerp(robotHeadGroup.rotation.z, (tgY * 0.15) - 0.03, 0.05);
 
-      // Gently sway the torso based on the mouse pointer as well for immersive organic compliance!
-      torsoGroup.rotation.y = THREE.MathUtils.lerp(torsoGroup.rotation.y, mx * 0.08, 0.03);
-      torsoGroup.rotation.z = THREE.MathUtils.lerp(torsoGroup.rotation.z, mx * 0.02, 0.03);
+        robotTorsoGroup.rotation.y = THREE.MathUtils.lerp(robotTorsoGroup.rotation.y, mx * 0.08, 0.03);
+        robotTorsoGroup.rotation.z = THREE.MathUtils.lerp(robotTorsoGroup.rotation.z, mx * 0.02, 0.03);
+      } else {
+        // Human Breathing
+        humanTorsoGroup.scale.y = 1.0 + breathe * 0.008;
 
-      // C. Speech Lip Sync / Mechanical Jaw movement
+        // Human Gaze Tracking
+        const tgY = THREE.MathUtils.clamp(mx * 0.35, -0.42, 0.42);
+        const tgX = THREE.MathUtils.clamp(my * 0.18, -0.22, 0.22);
+
+        humanHeadGroup.rotation.y = THREE.MathUtils.lerp(humanHeadGroup.rotation.y, tgY + neckWave * 0.018, 0.05);
+        humanHeadGroup.rotation.x = THREE.MathUtils.lerp(humanHeadGroup.rotation.x, tgX + breathe * 0.012, 0.05);
+        humanHeadGroup.rotation.z = THREE.MathUtils.lerp(humanHeadGroup.rotation.z, tgY * 0.08, 0.05);
+
+        humanTorsoGroup.rotation.y = THREE.MathUtils.lerp(humanTorsoGroup.rotation.y, mx * 0.06, 0.03);
+      }
+
+      // B. Lip Sync Speaking Hinge
       const activeSpeaking = stateRef.current.isSpeaking;
       const speedModifier = stateRef.current.speakingRate || 1.0;
 
       if (activeSpeaking) {
-        // Active visual verbal animation: Open/Close jaw
         talkingTimeAcc += 0.16 * speedModifier;
         speechTickCounter++;
 
-        // We create a syllabic stutter behavior by choosing a new jaw target position every few frames 
-        // to prevent mechanical/monotonous perfect repetitive movement. Real mouths pause and snap on syllables!
         if (speechTickCounter % 6 === 0) {
-          // Generate a random mouth-open coefficient based on speech wave and random voice jitter
-          const syllableAmp = Math.abs(Math.sin(talkingTimeAcc * 1.5)) * 0.4 + Math.random() * 0.6;
-          // Apply multiplier based on intensity from UI slider
-          const maxGap = 0.25 * stateRef.current.mouthIntensity;
+          const syllableAmp = Math.abs(Math.sin(talkingTimeAcc * 1.6)) * 0.45 + Math.random() * 0.55;
+          const maxGap = (isHuman ? 0.15 : 0.25) * stateRef.current.mouthIntensity;
           
-          targetJawRotX = syllableAmp * maxGap; // Rotation open hinging
-          targetJawPosY = -syllableAmp * (maxGap * 0.25); // Minor sliding downwards
+          targetJawRotX = syllableAmp * maxGap;
+          targetJawPosY = -syllableAmp * (maxGap * 0.2);
         }
       } else {
-        // Return to resting sealed state
         targetJawRotX = 0.0;
         targetJawPosY = 0.0;
         talkingTimeAcc = 0;
         speechTickCounter = 0;
       }
 
-      // Smoothly slide the jaw to its syllable target via standard spring lerp
       currentJawRotX = THREE.MathUtils.lerp(currentJawRotX, targetJawRotX, 0.22);
       currentJawPosY = THREE.MathUtils.lerp(currentJawPosY, targetJawPosY, 0.22);
 
-      // Apply coordinates to Jaw matrix
-      jawGroup.rotation.x = currentJawRotX;
-      jawGroup.position.y = currentJawPosY;
+      if (!isHuman) {
+        robotJawGroup.rotation.x = currentJawRotX;
+        robotJawGroup.position.y = currentJawPosY;
 
-      // Inject a high-frequency micro jitter into the glowing eye point light intensity during speaking!
-      // This portrays dynamic voice box power/current draw simulation, which looks gorgeous!
-      if (activeSpeaking) {
-        eyesInnerGlow.intensity = 1.5 + Math.sin(time * 60) * 0.4;
-        eyeGlowMat.emissiveIntensity = 3.5 + Math.sin(time * 60) * 0.8;
+        // Eye flicker power simulate on robot
+        eyesInnerGlow.intensity = activeSpeaking ? (1.5 + Math.sin(time * 60) * 0.4) : (1.2 + Math.sin(time * 1.5) * 0.1);
+        eyeGlowMat.emissiveIntensity = activeSpeaking ? (3.5 + Math.sin(time * 60) * 0.8) : (3.2 + Math.sin(time * 1.5) * 0.2);
       } else {
-        eyesInnerGlow.intensity = 1.2 + Math.sin(time * 1.5) * 0.1;
-        eyeGlowMat.emissiveIntensity = 3.2 + Math.sin(time * 1.5) * 0.2;
+        humanJawGroup.rotation.x = currentJawRotX;
+        humanJawGroup.position.y = currentJawPosY;
+        
+        // Slightly curl cheeks/lips during talking to simulate soft phonetic shapes
+        if (humanLipUpper && humanLipLower) {
+          humanLipUpper.scale.y = 1.0 + Math.sin(talkingTimeAcc * 2) * 0.15;
+          humanLipLower.scale.y = 1.0 - Math.sin(talkingTimeAcc * 2) * 0.15;
+        }
       }
 
-      // D. Interactive Lighting Themes Lerping
+      // C. INTERACTIVE ARMS FOR EXECUTIVE EXPLAINER PRESENTATION GESTURES
+      if (isHuman) {
+        if (activeSpeaking) {
+          // Dynamic human conversational presenting hand loop
+          const gestureRate = speedModifier || 1.0;
+          const flexCycle = time * 3.2 * gestureRate;
+
+          // Right arm gestures expansively outwards/forwards to point & explain
+          armR.rotation.x = THREE.MathUtils.lerp(armR.rotation.x, -0.42 + Math.sin(flexCycle) * 0.22, 0.06);
+          armR.rotation.z = THREE.MathUtils.lerp(armR.rotation.z, -0.4 + Math.cos(flexCycle * 0.7) * 0.2, 0.06);
+          elbowR.rotation.x = THREE.MathUtils.lerp(elbowR.rotation.x, -0.5 + Math.sin(flexCycle * 1.1) * 0.35, 0.06);
+          elbowR.rotation.y = THREE.MathUtils.lerp(elbowR.rotation.y, 0.25 + Math.cos(flexCycle * 0.8) * 0.18, 0.06);
+
+          // Left arm plays a supporting, micro-balancing presentation flow helper
+          armL.rotation.x = THREE.MathUtils.lerp(armL.rotation.x, -0.18 + Math.cos(flexCycle * 1.2) * 0.15, 0.06);
+          armL.rotation.z = THREE.MathUtils.lerp(armL.rotation.z, 0.28 + Math.sin(flexCycle) * 0.1, 0.06);
+          elbowL.rotation.x = THREE.MathUtils.lerp(elbowL.rotation.x, -0.38 + Math.sin(flexCycle * 1.3) * 0.25, 0.06);
+        } else if (stateRef.current.isThinking) {
+          // Thoughtful/Pensive gesture: right hand raised towards chin, pondering
+          armR.rotation.x = THREE.MathUtils.lerp(armR.rotation.x, -1.0, 0.06);
+          armR.rotation.z = THREE.MathUtils.lerp(armR.rotation.z, -0.15, 0.06);
+          elbowR.rotation.x = THREE.MathUtils.lerp(elbowR.rotation.x, -1.15, 0.06);
+          elbowR.rotation.y = THREE.MathUtils.lerp(elbowR.rotation.y, -0.42, 0.06);
+
+          // Left arm holds body or folds neatly
+          armL.rotation.x = THREE.MathUtils.lerp(armL.rotation.x, -0.35, 0.06);
+          armL.rotation.z = THREE.MathUtils.lerp(armL.rotation.z, 0.22, 0.06);
+          elbowL.rotation.x = THREE.MathUtils.lerp(elbowL.rotation.x, -0.75, 0.06);
+        } else {
+          // Standing Idle: Arms resting comfortably with subtle organic sway
+          const breathingShift = Math.sin(time * 1.2) * 0.035;
+          
+          armR.rotation.x = THREE.MathUtils.lerp(armR.rotation.x, 0.12 + breathingShift, 0.05);
+          armR.rotation.z = THREE.MathUtils.lerp(armR.rotation.z, -0.06, 0.05);
+          elbowR.rotation.x = THREE.MathUtils.lerp(elbowR.rotation.x, -0.18, 0.05);
+          elbowR.rotation.y = THREE.MathUtils.lerp(elbowR.rotation.y, 0.08, 0.05);
+
+          armL.rotation.x = THREE.MathUtils.lerp(armL.rotation.x, 0.12 + breathingShift, 0.05);
+          armL.rotation.z = THREE.MathUtils.lerp(armL.rotation.z, 0.06, 0.05);
+          elbowL.rotation.x = THREE.MathUtils.lerp(elbowL.rotation.x, -0.18, 0.05);
+          elbowL.rotation.y = THREE.MathUtils.lerp(elbowL.rotation.y, -0.08, 0.05);
+        }
+      }
+
+      // D. Environmental lighting interpolations (Sunset / Neon / Studio)
       let targetKeyColor = new THREE.Color(0xffffff);
       let targetRimColor = new THREE.Color(0x60a5fa);
-      let targetBgColor = new THREE.Color(0xf3f4f6);
-      let targetFloorColor = new THREE.Color(0xe5e7eb);
-      let targetKeyIntensity = 1.8;
+      let targetBgColor = isHuman ? new THREE.Color(0x27192b) : new THREE.Color(0xf3f4f6);
+      let targetFloorColor = isHuman ? new THREE.Color(0x110c14) : new THREE.Color(0xe5e7eb);
+      let targetKeyIntensity = isHuman ? 1.5 : 1.8;
 
       if (stateRef.current.lightTheme === 'sunset') {
-        targetKeyColor.setHex(0xfb923c); // Warm amber orange Sunset
+        targetKeyColor.setHex(0xfb923c); // Warm amber Sunset
         targetRimColor.setHex(0xc084fc); // Purple neon rim
-        targetBgColor.setHex(0x1e1b4b);   // Deep indigo sky cyclorama
-        targetFloorColor.setHex(0x111827); // Dark floor
-        targetKeyIntensity = 1.6;
+        if (!isHuman) {
+          targetBgColor.setHex(0x1e1b4b);   // Deep indigo sky
+          targetFloorColor.setHex(0x111827); // Charcoal floor
+        }
+        targetKeyIntensity = isHuman ? 1.3 : 1.6;
       } else if (stateRef.current.lightTheme === 'neon') {
         targetKeyColor.setHex(0xec4899); // Magenta key
-        targetRimColor.setHex(0x06b6d4); // Cyan fill rim
-        targetBgColor.setHex(0x090514);   // Pitch cyberspace dark purple backdrop
-        targetFloorColor.setHex(0x020005);
-        targetKeyIntensity = 2.0;
+        targetRimColor.setHex(0x06b6d4); // Cyan rim
+        if (!isHuman) {
+          targetBgColor.setHex(0x090514);   
+          targetFloorColor.setHex(0x020005);
+        }
+        targetKeyIntensity = isHuman ? 1.6 : 2.0;
       }
 
-      // Smoothly interpolate light conditions
       keyLight.color.lerp(targetKeyColor, 0.06);
       rimLight.color.lerp(targetRimColor, 0.06);
       if (scene.background instanceof THREE.Color) {
@@ -661,7 +1030,7 @@ export const RobotCanvas: React.FC<RobotCanvasProps> = ({
         container.removeChild(renderer.domElement);
       }
     };
-  }, []);
+  }, [characterType]); // Re-initialize the Three.js scene fully when character type transitions to ensure proper cleanup & layout
 
   return (
     <div 

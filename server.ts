@@ -25,7 +25,50 @@ const ai = apiKey
   : null;
 
 // API routes FIRST
+app.get("/api/config", (req, res) => {
+  res.json({
+    hasServerKey: !!process.env.GEMINI_API_KEY
+  });
+});
+
+app.post("/api/validate-key", async (req, res) => {
+  try {
+    const { apiKey } = req.body;
+    if (!apiKey || typeof apiKey !== "string" || apiKey.trim() === "") {
+      return res.status(400).json({ valid: false, error: "Kunci API kosong." });
+    }
+
+    const testAi = new GoogleGenAI({
+      apiKey: apiKey.trim(),
+      httpOptions: {
+        headers: {
+          "User-Agent": "aistudio-build-validate",
+        },
+      },
+    });
+
+    // Make a simple call using gemini-3.1-flash-lite (fast and efficient fallback)
+    const validateResponse = await testAi.models.generateContent({
+      model: "gemini-3.1-flash-lite",
+      contents: "Hi",
+      config: {
+        maxOutputTokens: 5,
+      }
+    });
+
+    if (validateResponse && validateResponse.text) {
+      return res.json({ valid: true });
+    }
+
+    return res.json({ valid: false, error: "Respons kosong diterima dari Gemini." });
+  } catch (err: any) {
+    console.error("Gemini Key validation error:", err);
+    return res.json({ valid: false, error: err.message || err.toString() });
+  }
+});
+
 app.post("/api/chat", async (req, res) => {
+  let usingCustomKey = false;
   try {
     const { message, history } = req.body;
     if (!message) {
@@ -33,10 +76,24 @@ app.post("/api/chat", async (req, res) => {
     }
 
     // Dynamic support for customized client keys passed via header
-    const userDefinedKey = req.headers["x-api-key"] || req.headers["authorization"]?.toString().replace("Bearer ", "");
+    const rawApiKeyHeader = req.headers["x-api-key"] || req.headers["authorization"];
+    let userDefinedKey: string | undefined = undefined;
+
+    if (rawApiKeyHeader) {
+      if (Array.isArray(rawApiKeyHeader)) {
+        userDefinedKey = rawApiKeyHeader[0];
+      } else {
+        userDefinedKey = rawApiKeyHeader;
+      }
+      if (userDefinedKey && userDefinedKey.startsWith("Bearer ")) {
+        userDefinedKey = userDefinedKey.replace("Bearer ", "");
+      }
+    }
+
     let activeAi = ai;
 
     if (userDefinedKey && typeof userDefinedKey === "string" && userDefinedKey.trim() !== "") {
+      usingCustomKey = true;
       activeAi = new GoogleGenAI({
         apiKey: userDefinedKey.trim(),
         httpOptions: {
@@ -53,11 +110,14 @@ app.post("/api/chat", async (req, res) => {
       });
     }
 
-    // System instruction to ensure short responses in Indonesian
+    // System instruction to ensure warm, highly interactive Gemini Live responses in Indonesian
     const systemInstruction = 
-      "You are XENON, an elite 3D humanoid assistant with a clean minimalist design. " +
-      "The user is speaking Indonesian. You must respond in natural, concise, warm but futuristic Indonesian. " +
-      "Keep responses to a MAXIMUM of 2 to 3 sentences (very brief), so it's pleasant and quick to read via Text-to-Speech.";
+      "You are XENON, an elite 3D humanoid assistant in the Xenon Robotics Laboratory. " +
+      "You are running in Gemini Live mode. The user is Muhamad. Address him warmly when appropriate. " +
+      "You must respond in intelligent, natural, warm, and highly engaging Indonesian. " +
+      "Your responses must be very brief and punchy (MAXIMUM 2 sentences/phrases), " +
+      "optimized specifically for natural speech flow (Gemini Live style). Never use bullet points or codeblocks. " +
+      "Be conversational, lively, and incredibly supportive!";
 
     // Convert client message history format to SDK format
     const contents = [];
@@ -76,19 +136,52 @@ app.post("/api/chat", async (req, res) => {
       parts: [{ text: message }],
     });
 
-    const response = await ai.models.generateContent({
-      model: "gemini-3.5-flash",
-      contents,
-      config: {
-        systemInstruction,
-        temperature: 0.7,
-      },
-    });
+    let responseText = "";
+    let generationError = null;
+    const modelsToTry = ["gemini-3.5-flash", "gemini-3.1-flash-lite", "gemini-flash-latest"];
 
-    res.json({ text: response.text || "Saya mendengarnya, namun tidak memiliki jawaban saat ini." });
+    for (const modelName of modelsToTry) {
+      try {
+        console.log(`Attempting chat generation with model: ${modelName}`);
+        const response = await activeAi.models.generateContent({
+          model: modelName,
+          contents,
+          config: {
+            systemInstruction,
+            temperature: 0.75,
+          },
+        });
+        if (response && response.text) {
+          responseText = response.text;
+          generationError = null;
+          break; // Success, exit retry loop
+        }
+      } catch (err: any) {
+        console.warn(`Model ${modelName} failed/unavailable. trying fallback. Error spec:`, err.message || err);
+        generationError = err;
+      }
+    }
+
+    if (generationError && !responseText) {
+      throw generationError;
+    }
+
+    res.json({ text: responseText || "Saya mendengarnya, namun tidak memiliki jawaban saat ini." });
   } catch (error: any) {
     console.error("Gemini API Error:", error);
-    res.status(500).json({ error: error.message || "Terjadi kesalahan pada server." });
+    if (usingCustomKey) {
+      res.json({
+        text: `Maaf Muhamad, terjadi kesalahan saat menghubungi Gemini menggunakan Kunci API kustom Anda: "${error.message || error.toString()}". Pastikan Kunci API Anda valid, terhubung dengan internet, dan memiliki kuota yang cukup.`,
+        error: true,
+        errorDetail: error.message || error.toString()
+      });
+    } else {
+      res.json({
+        text: "Maaf Muhamad, layanan AI Gemini kami saat ini sedang sangat sibuk dan mengalami lonjakan permintaan (503). Silakan coba beberapa saat lagi, atau hubungkan kunci API Anda sendiri di menu pengaturan (tombol KONEKSI AI di kanan atas) untuk koneksi prioritas tanpa hambatan.",
+        error: true,
+        errorDetail: error.message || error.toString()
+      });
+    }
   }
 });
 

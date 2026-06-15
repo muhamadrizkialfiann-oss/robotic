@@ -46,6 +46,7 @@ export default function App() {
   const [rate, setRate] = useState<number>(1.05);
   const [mouthIntensity, setMouthIntensity] = useState<number>(1.1);
   const [lightTheme, setLightTheme] = useState<'studio' | 'sunset' | 'neon'>('studio');
+  const [characterType, setCharacterType] = useState<'robot' | 'executive'>('robot');
   const [showGrid, setShowGrid] = useState<boolean>(true);
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [selectedVoiceName, setSelectedVoiceName] = useState<string>('');
@@ -54,12 +55,70 @@ export default function App() {
   const [isListening, setIsListening] = useState<boolean>(false);
   const [listeningStatus, setListeningStatus] = useState<string>('');
 
+  // Continuous Conversation and auto microphone toggle states
+  const [isContinuousMode, setIsContinuousMode] = useState<boolean>(false);
+
+  const isContinuousModeRef = useRef<boolean>(false);
+  const isSpeakingRef = useRef<boolean>(false);
+  const isThinkingRef = useRef<boolean>(false);
+  const isListeningRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    isContinuousModeRef.current = isContinuousMode;
+  }, [isContinuousMode]);
+
+  useEffect(() => {
+    isSpeakingRef.current = isSpeaking;
+  }, [isSpeaking]);
+
+  useEffect(() => {
+    isThinkingRef.current = isThinking;
+  }, [isThinking]);
+
+  useEffect(() => {
+    isListeningRef.current = isListening;
+  }, [isListening]);
+
+  // Fetches server-side config to see if default API key is present
+  const [hasServerKey, setHasServerKey] = useState<boolean>(true);
+
+  useEffect(() => {
+    fetch('/api/config')
+      .then(res => res.json())
+      .then(data => {
+        if (data && typeof data.hasServerKey === 'boolean') {
+          setHasServerKey(data.hasServerKey);
+        }
+      })
+      .catch(err => {
+        console.error('Failed to load server config:', err);
+      });
+  }, []);
+
+  // State guardian for continuous mode (ensures mic turns back on)
+  useEffect(() => {
+    let intervalId: any;
+    if (isContinuousMode) {
+      intervalId = setInterval(() => {
+        if (!isThinkingRef.current && !isSpeakingRef.current && !isListeningRef.current) {
+          console.log("State guardian: restarting voice listening dynamically...");
+          startVoiceListening();
+        }
+      }, 1500);
+    }
+    return () => {
+      if (intervalId) clearInterval(intervalId);
+    };
+  }, [isContinuousMode]);
+
   // AI Connection UI local states
   const [userApiKey, setUserApiKey] = useState<string>(() => {
     return typeof window !== 'undefined' ? (localStorage.getItem('XENON_GEMINI_API_KEY') || '') : '';
   });
   const [showApiKeyModal, setShowApiKeyModal] = useState<boolean>(false);
   const [tempApiKey, setTempApiKey] = useState<string>('');
+  const [isValidatingKey, setIsValidatingKey] = useState<boolean>(false);
+  const [validationError, setValidationError] = useState<string | null>(null);
 
   // Audio equalizer waveform simulation
   const [volBars, setVolBars] = useState<number[]>([15, 10, 25, 40, 10, 18, 32, 20, 12, 16]);
@@ -67,6 +126,17 @@ export default function App() {
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
   const recognitionRef = useRef<any>(null);
+
+  // Helper function to trigger speech listening securely
+  const startVoiceListening = () => {
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.start();
+      } catch (err) {
+        // Catch gracefully since Web Speech Recognition throws if called twice
+      }
+    }
+  };
 
   // Initialize Speech Recognition
   useEffect(() => {
@@ -85,13 +155,31 @@ export default function App() {
       rec.onend = () => {
         setIsListening(false);
         setListeningStatus('');
+
+        // Automatically resume listening if absolute continuous mode is enabled and robot is not busy
+        setTimeout(() => {
+          if (isContinuousModeRef.current && !isThinkingRef.current && !isSpeakingRef.current && !isListeningRef.current) {
+            startVoiceListening();
+          }
+        }, 300);
       };
 
       rec.onerror = (e: any) => {
         console.error("Speech Recognition Error:", e);
         setIsListening(false);
-        setListeningStatus('Gagal mendengar suara.');
-        setTimeout(() => setListeningStatus(''), 3000);
+        if (e.error === 'no-speech') {
+          setListeningStatus('Hening...');
+        } else {
+          setListeningStatus('Koneksi mic terputus.');
+        }
+        setTimeout(() => setListeningStatus(''), 1500);
+
+        // Resume automatically if error fires in continuous interaction
+        setTimeout(() => {
+          if (isContinuousModeRef.current && !isThinkingRef.current && !isSpeakingRef.current && !isListeningRef.current) {
+            startVoiceListening();
+          }
+        }, 1200);
       };
 
       rec.onresult = (event: any) => {
@@ -204,15 +292,35 @@ export default function App() {
 
       utterance.onstart = () => {
         setIsSpeaking(true);
+        isSpeakingRef.current = true;
       };
 
       utterance.onend = () => {
         setIsSpeaking(false);
+        isSpeakingRef.current = false;
+
+        // Auto restart microphone if continuous conversation is enabled
+        if (isContinuousModeRef.current && !isThinkingRef.current) {
+          setTimeout(() => {
+            if (isContinuousModeRef.current && !isListeningRef.current) {
+              startVoiceListening();
+            }
+          }, 600);
+        }
       };
 
       utterance.onerror = (e) => {
         console.error("Speech Synthesis failure:", e);
         setIsSpeaking(false);
+        isSpeakingRef.current = false;
+
+        if (isContinuousModeRef.current && !isThinkingRef.current) {
+          setTimeout(() => {
+            if (isContinuousModeRef.current && !isListeningRef.current) {
+              startVoiceListening();
+            }
+          }, 600);
+        }
       };
 
       utteranceRef.current = utterance;
@@ -224,11 +332,18 @@ export default function App() {
     if (typeof window !== 'undefined' && window.speechSynthesis) {
       window.speechSynthesis.cancel();
       setIsSpeaking(false);
+      isSpeakingRef.current = false;
     }
   };
 
-  // Toggle voice listening
+  // Toggle voice listening manually
   const toggleListening = () => {
+    // If user clicks manually, disable continuous auto-mode to prevent conflict
+    if (isContinuousMode) {
+      setIsContinuousMode(false);
+      isContinuousModeRef.current = false;
+    }
+
     if (isListening) {
       if (recognitionRef.current) {
         recognitionRef.current.stop();
@@ -236,14 +351,47 @@ export default function App() {
     } else {
       if (recognitionRef.current) {
         handleStop(); // Interrupt any standing voice output before listening
-        try {
-          recognitionRef.current.start();
-        } catch (e) {
-          console.error(e);
-        }
+        startVoiceListening();
       } else {
         alert("Perekam suara tidak didukung di browser ini. Gunakan Chrome atau Edge!");
       }
+    }
+  };
+
+  // Toggle continuous auto voice mode (Gemini Live Session)
+  const toggleContinuousMode = () => {
+    const nextState = !isContinuousMode;
+    setIsContinuousMode(nextState);
+    isContinuousModeRef.current = nextState;
+
+    if (nextState) {
+      handleStop();
+      const infoMsg: ChatMessage = {
+        id: 'mic-mode-' + Date.now(),
+        role: 'assistant',
+        text: "🎙️ Mode Gemini Live Aktif! Silakan berbicara langsung tanpa klik tombol mic lagi. Katakan apa saja bebas, Xenon akan menyimak, memikirkan jawaban, menuliskannya di layar teks, dan melantunkan suaranya serentak lewat audio speaker.",
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      };
+      setChatMessages(prev => [...prev, infoMsg]);
+      handleSpeak("Sesi Gemini Live aktif! Silakan bicara langsung Muhamad, saya siap menyimak Anda.");
+
+      setTimeout(() => {
+        if (!isSpeakingRef.current && !isListeningRef.current) {
+          startVoiceListening();
+        }
+      }, 1000);
+    } else {
+      if (recognitionRef.current) {
+        recognitionRef.current.stop();
+      }
+      const infoMsg: ChatMessage = {
+        id: 'mic-mode-' + Date.now(),
+        role: 'assistant',
+        text: "🔇 Sesi Gemini Live dinonaktifkan. Anda bisa kembali mengetik pesan secara manual.",
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      };
+      setChatMessages(prev => [...prev, infoMsg]);
+      handleSpeak("Sesi Gemini Live dinonaktifkan.");
     }
   };
 
@@ -267,6 +415,20 @@ export default function App() {
   const handleSendMessage = async (customMessageText?: string) => {
     const textToSend = customMessageText || inputValue;
     if (!textToSend.trim() || isThinking) return;
+
+    // Check if keys are missing Entirely
+    if (!hasServerKey && !userApiKey.trim()) {
+      setShowApiKeyModal(true);
+      const helperMsg: ChatMessage = {
+        id: 'helper-no-key-' + Date.now(),
+        role: 'assistant',
+        text: "⚠️ Kunci API Gemini belum dihubungkan. Klik tombol 'KONEKSI AI' di kanan atas untuk memasukkan Kunci API Gemini Anda agar robot Xenon bisa berpikir, berbicara, dan merespon Anda dengan lancar!",
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      };
+      setChatMessages(prev => [...prev, helperMsg]);
+      handleSpeak("Kunci API Gemini belum dihubungkan. Silakan hubungkan Kunci API Anda di menu koneksi.");
+      return;
+    }
 
     if (!customMessageText) {
       setInputValue('');
@@ -306,8 +468,16 @@ export default function App() {
         })
       });
 
-      const data = await res.json();
-      const replyText = data.text || "Saya mendengarnya, namun sistem saya mengalami kendala formulasi.";
+      let replyText = "";
+      const contentType = res.headers.get("content-type");
+      if (res.ok && contentType && contentType.includes("application/json")) {
+        const data = await res.json();
+        replyText = data.text || "Saya mendengarnya, namun sistem saya mengalami kendala formulasi.";
+      } else {
+        const errText = await res.text().catch(() => "");
+        console.warn("Non-JSON or error response:", res.status, errText);
+        replyText = "Maaf Muhamad, layanan AI Gemini kami saat ini sedang sangat sibuk dan mengalami lonjakan permintaan. Silakan coba sesaat lagi, atau hubungkan kunci API Anda sendiri di menu pengaturan.";
+      }
 
       const assistantMessage: ChatMessage = {
         id: 'reply-' + Date.now(),
@@ -333,6 +503,7 @@ export default function App() {
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
       };
       setChatMessages(prev => [...prev, errorMessage]);
+      handleSpeak("Koneksi terputus. Pastikan server aktif dan kunci API Anda valid.");
     }
   };
 
@@ -375,6 +546,8 @@ export default function App() {
           <button
             onClick={() => {
               setTempApiKey(userApiKey);
+              setValidationError(null);
+              setIsValidatingKey(false);
               setShowApiKeyModal(true);
             }}
             className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-[10px] font-mono font-bold tracking-wider uppercase border shadow-xs transition-all cursor-pointer ${
@@ -447,6 +620,45 @@ export default function App() {
 
             {/* Quick Toggle Controls */}
             <div className="flex items-center gap-2 pointer-events-auto">
+              
+              {/* Character Selector Pill - Versi 1 vs Versi 2 (Muhamad) */}
+              <div className={`p-1 rounded-xl flex items-center border shadow-md backdrop-blur-md ${
+                lightTheme === 'studio'
+                  ? 'bg-white/90 border-slate-200'
+                  : 'bg-black/60 border-white/10'
+              }`}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCharacterType('robot');
+                    handleSpeak("Sistem beralih ke mode robot Xenon.");
+                  }}
+                  className={`px-3 py-1 rounded-lg text-[9px] font-mono font-black tracking-wider uppercase transition-all cursor-pointer ${
+                    characterType === 'robot'
+                      ? 'bg-blue-600 text-white shadow-sm'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                  title="Versi 1: Robot Humanoid Xenon"
+                >
+                  🤖 Robot
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCharacterType('executive');
+                    handleSpeak("Halo Muhamad, mode presentasi eksekutif aktif!");
+                  }}
+                  className={`px-3 py-1 rounded-lg text-[9px] font-mono font-black tracking-wider uppercase transition-all cursor-pointer ${
+                    characterType === 'executive'
+                      ? 'bg-amber-500 text-white shadow-sm'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                  title="Versi 2: Presenter Eksekutif (Muhamad)"
+                >
+                  👔 Muhamad
+                </button>
+              </div>
+
               <button 
                 onClick={() => setShowGrid(!showGrid)}
                 title="Toggle Technical Backdrop Grid"
@@ -473,7 +685,82 @@ export default function App() {
               lightTheme={lightTheme}
               mouthIntensity={mouthIntensity}
               showGrid={showGrid}
+              characterType={characterType}
             />
+
+            {/* Glowing Gemini Live Wave & Session Status overlay */}
+            {isContinuousMode && (
+              <div className="absolute inset-x-0 bottom-6 z-20 flex flex-col items-center justify-center pointer-events-none px-4 animate-fade-in">
+                <div className={`p-4 rounded-3xl border shadow-2xl flex flex-col items-center gap-3.5 backdrop-blur-md pointer-events-auto transition-all max-w-sm w-full ${
+                  lightTheme === 'studio'
+                    ? 'bg-white/90 border-slate-200/60 text-slate-900 shadow-slate-900/10'
+                    : 'bg-black/80 border-white/10 text-white shadow-black/80'
+                }`}>
+                  <div className="flex items-center justify-between w-full border-b border-white/5 pb-2">
+                    <div className="flex items-center gap-1.5">
+                      <span className="relative flex h-2.5 w-2.5">
+                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
+                        <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-rose-500 animate-pulse"></span>
+                      </span>
+                      <span className="text-[9px] font-mono tracking-widest font-extrabold text-rose-400 uppercase">
+                        Gemini Live Sesi Aktif
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={toggleContinuousMode}
+                      className="text-[9px] font-mono font-bold bg-rose-500/10 border border-rose-500/20 text-rose-400 hover:bg-rose-500/20 px-2.5 py-1 rounded-lg transition-all uppercase cursor-pointer"
+                    >
+                      Matikan ✕
+                    </button>
+                  </div>
+
+                  {/* High Fidelity Gemini Live style equalizer bar waves */}
+                  <div className="flex gap-1.5 items-end h-14 justify-center px-4 w-full">
+                    {volBars.map((val, idx) => {
+                      const waveHeight = Math.max(10, val);
+                      let gradientClasses = 'bg-slate-500/30';
+
+                      if (isSpeaking) {
+                        gradientClasses = 'bg-gradient-to-t from-orange-400 via-pink-500 to-rose-500 shadow-md shadow-pink-500/20';
+                      } else if (isThinking) {
+                        gradientClasses = 'bg-gradient-to-t from-blue-400 via-indigo-500 to-purple-500 shadow-md shadow-indigo-500/20 animate-pulse';
+                      } else if (isListening) {
+                        gradientClasses = 'bg-gradient-to-t from-cyan-400 via-emerald-400 to-green-400 shadow-md shadow-emerald-400/20';
+                      }
+
+                      return (
+                        <div 
+                          key={idx}
+                          className={`w-1 rounded-full transition-all duration-75 flex-grow ${gradientClasses}`}
+                          style={{ height: `${waveHeight}%` }}
+                        />
+                      );
+                    })}
+                  </div>
+
+                  <div className="text-center">
+                    <p className="text-[11px] font-bold tracking-wide transition-all uppercase font-mono">
+                      {isSpeaking 
+                        ? '🔥 XENON SEDANG BERBICARA...' 
+                        : isThinking 
+                          ? '⚡ MENCERNA & MEMIKIRKAN...' 
+                          : isListening 
+                            ? '🎙️ SILAKAN BICARA, MENYIMAK...' 
+                            : '⚡ SALURAN SINKRONISASI AKTIF'}
+                    </p>
+                    <p className="text-[9px] opacity-60 leading-relaxed mt-1">
+                      {isSpeaking 
+                        ? 'Dengarkan suara instruksi kustom dan saksikan sinkronisasi mulut robot.' 
+                        : isThinking 
+                          ? 'Gemini 3.5 sedang merumuskan respons verbal & tertulis...' 
+                          : 'Katakan apa saja, robot akan membalas dengan tulisan dan audio suara.'}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Core Interactive lighting studio buttons at bottom */}
@@ -553,6 +840,17 @@ export default function App() {
               )}
             </div>
 
+            {/* Warning banner if Gemini API key is missing */}
+            {!hasServerKey && !userApiKey && (
+              <div className="my-2.5 p-3 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-[10px] text-amber-500 font-mono leading-relaxed flex items-start gap-2">
+                <span className="text-sm">⚠️</span>
+                <div>
+                  <strong className="block uppercase tracking-widest mb-0.5">Kunci API Gemini Belum Dihubungkan!</strong>
+                  Hubungkan API Key Anda sendiri agar robot Xenon dapat berpikir & merespon. Klik <button type="button" onClick={() => setShowApiKeyModal(true)} className="underline font-extrabold text-amber-400 hover:text-amber-350 cursor-pointer">KONEKSI AI</button> di kanan atas untuk mengonfigurasi.
+                </div>
+              </div>
+            )}
+
             {/* Chat Messages Feed */}
             <div className="flex-grow overflow-y-auto my-4 space-y-3.5 pr-1.5 text-sm scroll-smooth">
               {chatMessages.map((msg) => (
@@ -614,7 +912,7 @@ export default function App() {
             {/* Chat Controller area (Microphone, text input, custom Greet button) */}
             <div className="space-y-3 pt-3 border-t border-slate-500/10">
               
-              {/* Quick Action: "SAPA SAYA" Greeting trigger */}
+              {/* Quick Action: "SAPA SAYA" Greeting trigger and Continuous voice mode toggle */}
               <div className="flex items-center justify-between gap-2">
                 <button
                   type="button"
@@ -623,7 +921,21 @@ export default function App() {
                   title="Xenon will greet you dynamically using your name"
                 >
                   <Sparkles className="w-3.5 h-3.5 text-blue-400" />
-                  👋 Sapa Saya (Greet Me)
+                  👋 Sapa Saya
+                </button>
+
+                <button
+                  type="button"
+                  onClick={toggleContinuousMode}
+                  className={`flex-grow py-1.5 px-3 rounded-xl text-[10px] font-bold font-mono tracking-widest uppercase border flex items-center justify-center gap-1.5 shadow-sm cursor-pointer transition-all ${
+                    isContinuousMode 
+                      ? 'bg-rose-500/20 border-rose-500/40 text-rose-400 animate-pulse font-extrabold shadow-inner'
+                      : 'bg-emerald-500/10 border-emerald-500/25 text-emerald-400 hover:bg-emerald-500/20 font-bold'
+                  }`}
+                  title="Klik untuk menyalakan Mic terus-menerus (Gemini Live Session) - AI akan merespons lewat teks dan suara sekaligus!"
+                >
+                  <Radio className={`w-3.5 h-3.5 ${isContinuousMode ? 'animate-pulse' : ''}`} />
+                  🎙️ Gemini Live: {isContinuousMode ? "AKTIF" : "OFF"}
                 </button>
               </div>
 
@@ -646,7 +958,7 @@ export default function App() {
                         ? 'border-slate-200 text-slate-700 hover:bg-slate-50 bg-white'
                         : 'border-white/10 text-slate-300 hover:bg-white/5 bg-black/40'
                   }`}
-                  title={isListening ? "Hentikan merekam suara" : "Dengar suara saya (Speech-to-Text)"}
+                  title={isListening ? "Hentikan mendengarkan suara" : "Dengar suara saya kustom (Speech-to-Text)"}
                 >
                   {isListening ? <MicOff className="w-4.5 h-4.5" /> : <Mic className="w-4.5 h-4.5" />}
                 </button>
@@ -656,8 +968,8 @@ export default function App() {
                   type="text"
                   value={inputValue}
                   onChange={(e) => setInputValue(e.target.value)}
-                  placeholder={isListening ? "Mendengarkan suara..." : "Ketik pesan di sini..."}
-                  disabled={isListening}
+                  placeholder={isContinuousMode ? "Sesi Gemini Live aktif... Silakan bicara!" : isListening ? "Mendengarkan..." : "Ketik pesan..."}
+                  disabled={isListening || isContinuousMode}
                   className={`flex-grow h-11 px-3.5 rounded-xl text-xs font-sans outline-none transition-all ${
                     lightTheme === 'studio'
                       ? 'bg-white/60 border border-slate-200 focus:border-slate-400 focus:bg-white'
@@ -668,9 +980,9 @@ export default function App() {
                 {/* Submit trigger button */}
                 <button
                   type="submit"
-                  disabled={!inputValue.trim() || isThinking || isListening}
+                  disabled={!inputValue.trim() || isThinking || isListening || isContinuousMode}
                   className={`w-11 h-11 rounded-xl flex items-center justify-center transition-all cursor-pointer ${
-                    inputValue.trim() && !isThinking && !isListening
+                    inputValue.trim() && !isThinking && !isListening && !isContinuousMode
                       ? lightTheme === 'studio'
                         ? 'bg-[#1a1a1a] text-white hover:bg-black'
                         : lightTheme === 'sunset'
@@ -830,15 +1142,16 @@ export default function App() {
             {/* Modal Heading */}
             <div className="flex justify-between items-center border-b border-slate-500/10 pb-4 mb-4">
               <div className="flex items-center gap-2">
-                <Bot className="w-5 h-5 text-blue-500" />
+                <Bot className="w-5 h-5 text-blue-500 animate-pulse" />
                 <h3 className="font-display font-bold text-xs uppercase tracking-widest">
                   Koneksi AI (Settings)
                 </h3>
               </div>
               <button 
                 type="button"
+                disabled={isValidatingKey}
                 onClick={() => setShowApiKeyModal(false)}
-                className="text-xs font-mono font-bold hover:opacity-75 uppercase tracking-wider cursor-pointer"
+                className="text-xs font-mono font-bold hover:opacity-75 uppercase tracking-wider cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
               >
                 Tutup ✕
               </button>
@@ -857,15 +1170,37 @@ export default function App() {
                 <input
                   type="password"
                   value={tempApiKey}
-                  onChange={(e) => setTempApiKey(e.target.value)}
+                  disabled={isValidatingKey}
+                  onChange={(e) => {
+                    setTempApiKey(e.target.value);
+                    if (validationError) setValidationError(null);
+                  }}
                   placeholder="Masukkan API Key (AIzaSy...)"
                   className={`w-full p-3 rounded-2xl text-xs font-mono outline-none border transition-all ${
+                    isValidatingKey ? 'opacity-50 cursor-not-allowed' : ''
+                  } ${
                     lightTheme === 'studio'
                       ? 'bg-slate-50 border-slate-200 focus:border-slate-400 focus:bg-white text-slate-850'
                       : 'bg-black/30 border-white/10 focus:border-white/20 focus:bg-black/60 text-white'
                   }`}
                 />
               </div>
+
+              {/* Live validation error status box */}
+              {validationError && (
+                <div className="rounded-2xl p-3 bg-red-500/10 border border-red-500/20 text-[10px] text-red-400 leading-relaxed font-mono">
+                  ⚠️ <strong>Gagal memverifikasi Kunci API:</strong>
+                  <div className="mt-1 opacity-90 break-words">{validationError}</div>
+                </div>
+              )}
+
+              {/* Validating indicator */}
+              {isValidatingKey && (
+                <div className="flex items-center gap-2 justify-center py-2 text-blue-400 text-[10px] font-mono font-bold animate-pulse">
+                  <div className="w-3.5 h-3.5 rounded-full border-2 border-blue-400 border-t-transparent animate-spin"></div>
+                  <span>Sedang memverifikasi Kunci API dengan server Gemini...</span>
+                </div>
+              )}
 
               <div className="rounded-2xl p-3 bg-blue-500/10 border border-blue-500/15 text-[10px] text-blue-400 leading-relaxed font-mono">
                 💡 API Key Anda disimpan dengan aman secara lokal di browser Anda (localStorage) dan dikirim langsung ke server proxy sandboxed kami untuk memanggil Google Gemini.
@@ -876,10 +1211,12 @@ export default function App() {
                 {userApiKey && (
                   <button
                     type="button"
+                    disabled={isValidatingKey}
                     onClick={() => {
                       localStorage.removeItem('XENON_GEMINI_API_KEY');
                       setUserApiKey('');
                       setTempApiKey('');
+                      setValidationError(null);
                       setShowApiKeyModal(false);
                       const confirmText = "Koneksi kustom di-reset. Menggunakan Server Default.";
                       const helperMsg: ChatMessage = {
@@ -891,7 +1228,7 @@ export default function App() {
                       setChatMessages(prev => [...prev, helperMsg]);
                       handleSpeak(confirmText);
                     }}
-                    className="px-3.5 py-2.5 rounded-xl text-[9px] font-mono font-bold uppercase tracking-widest bg-red-500/10 hover:bg-red-500/20 text-red-400 cursor-pointer border border-red-500/20 transition-all mr-auto"
+                    className="px-3.5 py-2.5 rounded-xl text-[9px] font-mono font-bold uppercase tracking-widest bg-red-500/10 hover:bg-red-500/20 text-red-400 cursor-pointer border border-red-500/20 transition-all mr-auto disabled:opacity-30 disabled:cursor-not-allowed"
                   >
                     Reset Key
                   </button>
@@ -899,29 +1236,76 @@ export default function App() {
 
                 <button
                   type="button"
-                  onClick={() => {
+                  disabled={isValidatingKey}
+                  onClick={async () => {
                     const trimmed = tempApiKey.trim();
-                    localStorage.setItem('XENON_GEMINI_API_KEY', trimmed);
-                    setUserApiKey(trimmed);
-                    setShowApiKeyModal(false);
-                    const confirmText = trimmed 
-                      ? "Koneksi kustom sukses dikonfigurasi! Xenon siap merespon menggunakan Kunci API Anda." 
-                      : "Menggunakan Kunci API Default Server kembali.";
                     
-                    const helperMsg: ChatMessage = {
-                      id: 'helper-' + Date.now(),
-                      role: 'assistant',
-                      text: confirmText,
-                      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-                    };
-                    setChatMessages(prev => [...prev, helperMsg]);
-                    handleSpeak(confirmText);
+                    // Clear custom key and use default
+                    if (!trimmed) {
+                      localStorage.removeItem('XENON_GEMINI_API_KEY');
+                      setUserApiKey('');
+                      setTempApiKey('');
+                      setValidationError(null);
+                      setShowApiKeyModal(false);
+                      const confirmText = "Menggunakan Kunci API Default Server kembali.";
+                      const helperMsg: ChatMessage = {
+                        id: 'helper-' + Date.now(),
+                        role: 'assistant',
+                        text: confirmText,
+                        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                      };
+                      setChatMessages(prev => [...prev, helperMsg]);
+                      handleSpeak(confirmText);
+                      return;
+                    }
+
+                    // Validate custom API key
+                    setIsValidatingKey(true);
+                    setValidationError(null);
+
+                    try {
+                      const resVal = await fetch('/api/validate-key', {
+                        method: 'POST',
+                        headers: {
+                          'Content-Type': 'application/json'
+                        },
+                        body: JSON.stringify({ apiKey: trimmed })
+                      });
+
+                      if (resVal.ok) {
+                        const parsed = await resVal.json();
+                        if (parsed.valid) {
+                          localStorage.setItem('XENON_GEMINI_API_KEY', trimmed);
+                          setUserApiKey(trimmed);
+                          setShowApiKeyModal(false);
+                          
+                          const confirmText = "Koneksi kustom sukses divalidasi dan dikonfigurasi! Xenon siap merespon menggunakan Kunci API Anda.";
+                          const helperMsg: ChatMessage = {
+                            id: 'helper-' + Date.now(),
+                            role: 'assistant',
+                            text: confirmText,
+                            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                          };
+                          setChatMessages(prev => [...prev, helperMsg]);
+                          handleSpeak(confirmText);
+                        } else {
+                          setValidationError(parsed.error || "Kunci API ditolak oleh Google Gemini. Hubungkan Kunci API yang valid.");
+                        }
+                      } else {
+                        setValidationError(`Kesalahan respon server (Status: ${resVal.status})`);
+                      }
+                    } catch (err: any) {
+                      console.error("Validation error:", err);
+                      setValidationError("Terganggu masalah jaringan, tidak dapat berkomunikasi ke Server.");
+                    } finally {
+                      setIsValidatingKey(false);
+                    }
                   }}
-                  className={`px-4.5 py-2.5 rounded-xl text-[9px] font-mono font-bold uppercase tracking-widest text-white cursor-pointer transition-all ${
+                  className={`px-4.5 py-2.5 rounded-xl text-[9px] font-mono font-bold uppercase tracking-widest text-white cursor-pointer transition-all disabled:opacity-50 disabled:cursor-not-allowed ${
                     lightTheme === 'studio' ? 'bg-[#1a1a1a] hover:bg-black' : 'bg-blue-600 hover:bg-blue-700'
                   }`}
                 >
-                  Simpan
+                  {isValidatingKey ? "Validasi..." : "Simpan & Verifikasi"}
                 </button>
               </div>
             </div>
